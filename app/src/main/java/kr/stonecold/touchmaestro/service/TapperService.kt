@@ -56,7 +56,7 @@ import kr.stonecold.touchmaestro.root.RootTapExecutor
 
 class TapperService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val rootExecutor = RootTapExecutor()
+    private val rootExecutor by lazy { RootTapExecutor(applicationInfo.sourceDir) }
 
     private var windowManager: WindowManager? = null
     private var floatingButton: TextView? = null
@@ -391,20 +391,29 @@ class TapperService : Service() {
             }
         }
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
-        fun enableDrag(view: View) {
+        fun enableDrag(view: View, triggerOnDownWhenRunning: Boolean = false) {
             var downX = 0f
             var downY = 0f
             var startX = 0
             var startY = 0
             var moved = false
+            var handledOnDown = false
             view.setOnTouchListener { touched, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        downX = event.rawX; downY = event.rawY
-                        startX = params.x; startY = params.y; moved = false
-                        true
+                        if (triggerOnDownWhenRunning && _status.value == TapperStatus.RUNNING) {
+                            handledOnDown = true
+                            touched.performClick()
+                            true
+                        } else {
+                            handledOnDown = false
+                            downX = event.rawX; downY = event.rawY
+                            startX = params.x; startY = params.y; moved = false
+                            true
+                        }
                     }
                     MotionEvent.ACTION_MOVE -> {
+                        if (handledOnDown) return@setOnTouchListener true
                         val dx = event.rawX - downX
                         val dy = event.rawY - downY
                         if (abs(dx) > touchSlop || abs(dy) > touchSlop) moved = true
@@ -416,18 +425,25 @@ class TapperService : Service() {
                         true
                     }
                     MotionEvent.ACTION_UP -> {
+                        if (handledOnDown) {
+                            handledOnDown = false
+                            return@setOnTouchListener true
+                        }
                         if (!moved) touched.performClick()
                         else if (_status.value == TapperStatus.PAUSED) positionPrefs.edit { putInt("x", params.x); putInt("y", params.y) }
                         true
                     }
-                    MotionEvent.ACTION_CANCEL -> true
+                    MotionEvent.ACTION_CANCEL -> {
+                        handledOnDown = false
+                        true
+                    }
                     else -> false
                 }
             }
         }
         enableDrag(profileArea)
-        enableDrag(start)
-        enableDrag(stop)
+        enableDrag(start, triggerOnDownWhenRunning = true)
+        enableDrag(stop, triggerOnDownWhenRunning = true)
         enableDrag(collapse)
         enableDrag(bubble)
         windowManager?.addView(controls, params)
