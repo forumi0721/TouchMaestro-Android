@@ -48,7 +48,7 @@
         <service
             android:name=".service.TapperTileService"
             android:exported="true"
-            android:icon="@drawable/ic_playarrow"
+            android:icon="@drawable/ic_touch_maestro_tile"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

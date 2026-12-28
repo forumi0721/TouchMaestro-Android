@@ -30,6 +30,11 @@ data class TapConfig(
     val mode: ProfileMode = ProfileMode.SIMPLE,
     val actions: List<WorkflowAction> = listOf(WorkflowAction()),
 ) {
+    fun simpleToAdvanced(): TapConfig = copy(
+        mode = ProfileMode.ADVANCED,
+        actions = points.take(count).map { WorkflowAction(type = ActionType.TAP, start = it, delayMs = intervalMs) },
+    )
+
     companion object {
         const val MAX_POINTS = 100
         fun defaultPoints(): List<TapPoint> = listOf(

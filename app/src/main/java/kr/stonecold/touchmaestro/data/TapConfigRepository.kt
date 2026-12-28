@@ -19,6 +19,15 @@ import java.util.UUID
 data class TapProfile(val id: String, val name: String, val config: TapConfig)
 data class ProfileState(val profiles: List<TapProfile>, val selectedId: String) {
     val selected: TapProfile get() = profiles.first { it.id == selectedId }
+
+    fun moved(delta: Int): ProfileState {
+        val from = profiles.indexOfFirst { it.id == selectedId }
+        val to = from + delta
+        if (from < 0 || to !in profiles.indices || delta !in listOf(-1, 1)) return this
+        val reordered = profiles.toMutableList()
+        reordered.add(to, reordered.removeAt(from))
+        return copy(profiles = reordered)
+    }
 }
 
 class TapConfigRepository(context: Context) {
@@ -42,6 +51,20 @@ class TapConfigRepository(context: Context) {
         val profile = TapProfile(UUID.randomUUID().toString(), trimmed, state.selected.config)
         save(ProfileState(state.profiles + profile, profile.id))
         return true
+    }
+
+    fun moveSelectedProfile(delta: Int) {
+        val state = loadState()
+        val reordered = state.moved(delta)
+        if (reordered != state) save(reordered)
+    }
+
+    fun exportBackup(): String = ProfileBackup.encode(loadState())
+
+    fun restoreProfiles(imported: List<TapProfile>): Int {
+        require(imported.isNotEmpty())
+        save(mergeRestoredProfiles(loadState(), imported))
+        return imported.size
     }
 
     fun deleteSelectedProfile() {
@@ -104,7 +127,7 @@ class TapConfigRepository(context: Context) {
                     mode = runCatching { ProfileMode.valueOf(item.optString("mode")) }.getOrDefault(ProfileMode.SIMPLE),
                     actions = item.optJSONArray("actions")?.let { actions -> List(actions.length()) { i ->
                         val a = actions.getJSONObject(i)
-                        WorkflowAction(runCatching { ActionType.valueOf(a.optString("type")) }.getOrDefault(ActionType.TAP), TapPoint(a.optInt("x"), a.optInt("y")), TapPoint(a.optInt("endX"), a.optInt("endY")), a.optLong("duration", 300).coerceIn(1, 60000), a.optLong("delay", 100).coerceIn(0, 3600000), a.optInt("keyCode", 4).coerceIn(0, 1000), a.optString("text", ""),
+                        WorkflowAction(runCatching { ActionType.valueOf(a.optString("type")) }.getOrDefault(ActionType.TAP), TapPoint(a.optInt("x"), a.optInt("y")), TapPoint(a.optInt("endX"), a.optInt("endY")), a.optLong("duration", 300).coerceIn(1, 60000), a.optLong("delay", 100).coerceAtLeast(0), a.optInt("keyCode", 4).coerceIn(0, 1000), a.optString("text", ""),
                             runCatching { ConditionMode.valueOf(a.optString("conditionMode")) }.getOrDefault(ConditionMode.ALL),
                             a.optJSONArray("conditions")?.let { c -> List(c.length()) { j -> c.getJSONObject(j).let { ColorCondition(TapPoint(it.optInt("x"), it.optInt("y")), it.optInt("color") and 0xffffff, it.optInt("tolerance").coerceIn(0, 255)) } } } ?: emptyList())
                     } } ?: listOf(WorkflowAction())))

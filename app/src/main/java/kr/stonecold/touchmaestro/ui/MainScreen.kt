@@ -32,6 +32,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kr.stonecold.touchmaestro.data.ProfileState
 import kr.stonecold.touchmaestro.model.ProfileMode
@@ -44,6 +46,8 @@ fun MainScreen(
     profileState: ProfileState,
     onSelectProfile: (String) -> Unit,
     onSetMode: (ProfileMode) -> Unit,
+    onConvertToAdvanced: () -> Unit,
+    onMoveProfile: (Int) -> Unit,
     onAddProfile: (String) -> Boolean,
     onDeleteProfile: () -> Unit,
     status: TapperStatus,
@@ -67,6 +71,7 @@ fun MainScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showConvert by remember { mutableStateOf(false) }
     var profileName by remember { mutableStateOf("") }
     var nameError by remember { mutableStateOf(false) }
 
@@ -77,6 +82,12 @@ fun MainScreen(
                 supportingText = { if (nameError) Text("이름을 입력하거나 중복되지 않는 이름을 선택하세요.") }, singleLine = true) },
             confirmButton = { TextButton(onClick = { if (onAddProfile(profileName)) { showAdd = false } else { nameError = true } }) { Text("추가") } },
             dismissButton = { TextButton(onClick = { showAdd = false }) { Text("취소") } })
+    }
+    if (showConvert) {
+        AlertDialog(onDismissRequest = { showConvert = false }, title = { Text("단순 설정을 Advanced로 변환") },
+            text = { Text("단순 터치의 좌표 순서와 간격으로 Advanced 작업을 새로 만듭니다. 기존 Advanced 작업은 대체되며 단순 설정은 유지됩니다.") },
+            confirmButton = { TextButton(onClick = { onConvertToAdvanced(); showConvert = false }) { Text("변환") } },
+            dismissButton = { TextButton(onClick = { showConvert = false }) { Text("취소") } })
     }
     if (showDelete) {
         AlertDialog(onDismissRequest = { showDelete = false }, title = { Text("프로필 삭제") },
@@ -104,9 +115,18 @@ fun MainScreen(
             OutlinedButton(onClick = { profileName = ""; nameError = false; showAdd = true }, enabled = !isRunningOrPaused) { Icon(painterResource(R.drawable.ic_add), contentDescription = null); Text("추가") }
             OutlinedButton(onClick = { showDelete = true }, enabled = !isRunningOrPaused && profileState.profiles.size > 1) { Icon(painterResource(R.drawable.ic_close), contentDescription = null); Text("삭제") }
         }
+        val profileIndex = profileState.profiles.indexOfFirst { it.id == profileState.selectedId }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("프로필 순서", modifier = Modifier.weight(1f).padding(top = 12.dp))
+            OutlinedButton(onClick = { onMoveProfile(-1) }, enabled = !isRunningOrPaused && profileIndex > 0, modifier = Modifier.semantics { contentDescription = "프로필을 위로 이동" }) { Text("↑") }
+            OutlinedButton(onClick = { onMoveProfile(1) }, enabled = !isRunningOrPaused && profileIndex in 0 until profileState.profiles.lastIndex, modifier = Modifier.semantics { contentDescription = "프로필을 아래로 이동" }) { Text("↓") }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { onSetMode(ProfileMode.SIMPLE) }, enabled = !isRunningOrPaused) { Text(if (config.mode == ProfileMode.SIMPLE) "✓ 단순 터치" else "단순 터치") }
             OutlinedButton(onClick = { onSetMode(ProfileMode.ADVANCED) }, enabled = !isRunningOrPaused) { Text(if (config.mode == ProfileMode.ADVANCED) "✓ Advanced" else "Advanced") }
+        }
+        if (config.mode == ProfileMode.SIMPLE) {
+            OutlinedButton(onClick = { showConvert = true }, enabled = !isRunningOrPaused, modifier = Modifier.fillMaxWidth()) { Text("단순 설정을 Advanced로 변환") }
         }
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(

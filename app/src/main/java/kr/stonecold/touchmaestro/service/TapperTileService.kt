@@ -4,11 +4,13 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import kr.stonecold.touchmaestro.MainActivity
+import kr.stonecold.touchmaestro.R
 import kr.stonecold.touchmaestro.model.TapperStatus
 
 class TapperTileService : TileService() {
@@ -48,6 +50,8 @@ class TapperTileService : TileService() {
 
     private fun updateTileState(status: TapperStatus) {
         val tile = qsTile ?: return
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_touch_maestro_tile)
+        tile.contentDescription = "Touch Maestro, ${status.label}"
         tile.state = if (status == TapperStatus.IDLE) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
         tile.subtitle = when (status) {
             TapperStatus.IDLE -> "꺼짐"

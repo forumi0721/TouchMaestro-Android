@@ -22,6 +22,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -60,6 +61,10 @@ class TapperService : Service() {
     private var windowManager: WindowManager? = null
     private var floatingButton: TextView? = null
     private var profileButton: TextView? = null
+    private var profileStatus: TextView? = null
+    private var profileContainer: View? = null
+    private var floatingBubble: TextView? = null
+    private var floatingProfileName = ""
     private var profileDialog: AlertDialog? = null
     @Volatile private var runningConfig: TapConfig? = null
     private var floatingControls: View? = null
@@ -343,75 +348,139 @@ class TapperService : Service() {
 
     private fun showFloatingButton() {
         if (floatingControls != null) return
-
         fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+        fun rounded(color: String, radius: Int = 18) = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radius).toFloat()
+            setColor(color.toColorInt())
+        }
         fun control(label: String) = TextView(this).apply {
             text = label
             textSize = 14f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             minHeight = dp(48)
-            setPadding(dp(16), 0, dp(16), 0)
+            minWidth = dp(48)
             isClickable = true
             isFocusable = true
         }
-        val profile = control(TapConfigRepository(this).state.value.selected.name).apply {
-            maxWidth = dp(130)
+        val positionPrefs = getSharedPreferences("floating_position", Context.MODE_PRIVATE)
+        val selectedProfile = TapConfigRepository(this).state.value.selected
+        floatingProfileName = selectedProfile.name
+        val profile = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.WHITE)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            contentDescription = "프로필 선택"
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val status = TextView(this).apply {
+            textSize = 11f
+            setTextColor("#B8C7D8".toColorInt())
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val profileArea = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(8), 0)
+            background = rounded("#354A60", 14)
+            isClickable = true
+            isFocusable = true
+            addView(profile)
+            addView(status)
             setOnClickListener { showProfilePicker() }
         }
-        val button = control("▶  시작").apply {
-            setOnClickListener { togglePauseResume() }
+        val handle = control("⠿").apply {
+            textSize = 20f
+            setTextColor("#B8C7D8".toColorInt())
+            contentDescription = "일시정지 중 플로팅 창 이동"
         }
-        val stopButton = control("■  종료").apply {
-            setTextColor("#FECACA".toColorInt())
+        val collapse = control("−").apply {
+            textSize = 24f
+            contentDescription = "플로팅 창 접기"
+        }
+        val start = control("").apply { setOnClickListener { togglePauseResume() } }
+        val stop = control("■  종료").apply {
+            setTextColor("#FFDAD6".toColorInt())
+            background = rounded("#64312F")
             contentDescription = "자동 터치 종료"
             setOnClickListener { stopTapper() }
         }
-        val controls = LinearLayout(this).apply {
+        val bubble = control("◎").apply {
+            textSize = 26f
+            contentDescription = "플로팅 창 펼치기"
+            background = rounded("#285B89", 26)
+        }
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(28).toFloat()
-                setColor("#E6222632".toColorInt())
-                setStroke(dp(1), "#596474".toColorInt())
-            }
+            addView(handle, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(profileArea, LinearLayout.LayoutParams(0, dp(56), 1f))
+            addView(collapse, LinearLayout.LayoutParams(dp(48), dp(48)))
+        }
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(start, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
+            addView(stop, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
+        }
+        val expanded = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), dp(3), dp(6), dp(6))
+            addView(header, LinearLayout.LayoutParams(dp(232), dp(56)))
+            addView(buttons, LinearLayout.LayoutParams(dp(232), dp(48)))
+        }
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded("#F01C2635", 24).apply { setStroke(dp(1), "#6B8098".toColorInt()) }
             elevation = dp(8).toFloat()
-            addView(profile)
-            addView(button)
-            addView(stopButton)
+            addView(expanded)
+            addView(bubble, LinearLayout.LayoutParams(dp(52), dp(52)))
         }
         profileButton = profile
-        floatingButton = button
+        profileStatus = status
+        profileContainer = profileArea
+        floatingButton = start
+        floatingBubble = bubble
         floatingControls = controls
-        updateFloatingButtonAppearance()
 
-        val positionPrefs = getSharedPreferences("floating_position", Context.MODE_PRIVATE)
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = positionPrefs.getInt("x", 24)
             y = positionPrefs.getInt("y", 120)
         }
         fun clampPosition() {
-            val bounds = windowManager?.currentWindowMetrics?.bounds ?: return
-            params.x = params.x.coerceIn(0, (bounds.width() - controls.width).coerceAtLeast(0))
-            params.y = params.y.coerceIn(0, (bounds.height() - controls.height).coerceAtLeast(0))
+            val metrics = windowManager?.currentWindowMetrics ?: return
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            val width = (metrics.bounds.width() - insets.left - insets.right).coerceAtLeast(0)
+            val height = (metrics.bounds.height() - insets.top - insets.bottom).coerceAtLeast(0)
+            val (x, y) = clampFloatingPosition(params.x, params.y, width, height, controls.width, controls.height)
+            params.x = x
+            params.y = y
         }
+        fun setCollapsed(collapsed: Boolean) {
+            expanded.visibility = if (collapsed) View.GONE else View.VISIBLE
+            bubble.visibility = if (collapsed) View.VISIBLE else View.GONE
+            positionPrefs.edit { putBoolean("collapsed", collapsed) }
+        }
+        collapse.setOnClickListener { setCollapsed(true) }
+        bubble.setOnClickListener { setCollapsed(false) }
+        setCollapsed(positionPrefs.getBoolean("collapsed", false))
+        updateFloatingButtonAppearance()
         controls.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val oldX = params.x
             val oldY = params.y
             clampPosition()
-            if (oldX != params.x || oldY != params.y) windowManager?.updateViewLayout(controls, params)
+            if (oldX != params.x || oldY != params.y) {
+                windowManager?.updateViewLayout(controls, params)
+                positionPrefs.edit { putInt("x", params.x); putInt("y", params.y) }
+            }
         }
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         fun enableDrag(view: View) {
@@ -423,11 +492,8 @@ class TapperService : Service() {
             view.setOnTouchListener { touched, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
-                        downX = event.rawX
-                        downY = event.rawY
-                        startX = params.x
-                        startY = params.y
-                        moved = false
+                        downX = event.rawX; downY = event.rawY
+                        startX = params.x; startY = params.y; moved = false
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -435,19 +501,15 @@ class TapperService : Service() {
                         val dy = event.rawY - downY
                         if (abs(dx) > touchSlop || abs(dy) > touchSlop) moved = true
                         if (moved && _status.value == TapperStatus.PAUSED) {
-                            params.x = startX + dx.toInt()
-                            params.y = startY + dy.toInt()
+                            params.x = startX + dx.toInt(); params.y = startY + dy.toInt()
                             clampPosition()
                             windowManager?.updateViewLayout(controls, params)
                         }
                         true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!moved) {
-                            touched.performClick()
-                        } else if (_status.value == TapperStatus.PAUSED) {
-                            positionPrefs.edit { putInt("x", params.x); putInt("y", params.y) }
-                        }
+                        if (!moved) touched.performClick()
+                        else if (_status.value == TapperStatus.PAUSED) positionPrefs.edit { putInt("x", params.x); putInt("y", params.y) }
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> true
@@ -455,9 +517,12 @@ class TapperService : Service() {
                 }
             }
         }
-        enableDrag(profile)
-        enableDrag(button)
-        enableDrag(stopButton)
+        enableDrag(handle)
+        enableDrag(profileArea)
+        enableDrag(start)
+        enableDrag(stop)
+        enableDrag(collapse)
+        enableDrag(bubble)
         windowManager?.addView(controls, params)
     }
 
@@ -478,7 +543,8 @@ class TapperService : Service() {
                     repository.selectProfile(state.profiles[which].id)
                     val profile = repository.state.value.selected
                     runningConfig = profile.config
-                    profileButton?.text = profile.name
+                    floatingProfileName = profile.name
+                    updateFloatingButtonAppearance()
                     _profileChange.value++
                 }
                 dialog.dismiss()
@@ -496,6 +562,16 @@ class TapperService : Service() {
         val isPaused = _status.value == TapperStatus.PAUSED
         button.text = if (isPaused) "▶  시작" else "Ⅱ  일시정지"
         button.contentDescription = if (isPaused) "자동 터치 시작" else "자동 터치 일시정지"
+        val mode = if (runningConfig?.mode == ProfileMode.ADVANCED) "Advanced" else "단순"
+        profileButton?.text = getString(R.string.floating_profile_name, floatingProfileName)
+        profileStatus?.text = getString(R.string.floating_profile_status, mode, if (isPaused) "일시정지" else "실행 중")
+        profileContainer?.contentDescription = "프로필 $floatingProfileName, $mode, ${if (isPaused) "일시정지" else "실행 중"}, 프로필 선택"
+        floatingBubble?.text = if (isPaused) "◎" else "◉"
+        floatingBubble?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor((if (isPaused) "#285B89" else "#9A5B12").toColorInt())
+        }
+        floatingBubble?.contentDescription = "플로팅 창 펼치기, ${if (isPaused) "일시정지" else "실행 중"}"
         button.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 24f * resources.displayMetrics.density
@@ -507,6 +583,9 @@ class TapperService : Service() {
         profileDialog?.dismiss()
         profileDialog = null
         profileButton = null
+        profileStatus = null
+        profileContainer = null
+        floatingBubble = null
         runningConfig = null
         floatingControls?.let { view ->
             runCatching { windowManager?.removeView(view) }.onFailure { error -> android.util.Log.w("TouchMaestro", "Failed to remove floating controls", error) }

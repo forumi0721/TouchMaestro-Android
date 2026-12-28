@@ -11,6 +11,14 @@ import android.os.Build
 import android.os.Bundle
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.StandardCharsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -37,6 +45,7 @@ import androidx.core.net.toUri
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kr.stonecold.touchmaestro.data.TapConfigRepository
+import kr.stonecold.touchmaestro.data.ProfileBackup
 import kr.stonecold.touchmaestro.model.TapperStatus
 import kr.stonecold.touchmaestro.service.TapperService
 import kr.stonecold.touchmaestro.service.TextInputService
@@ -75,6 +84,13 @@ class MainActivity : ComponentActivity() {
             imageUri.value = uri
             if (uri == null) colorImageSelection.value = null
         }
+    }
+
+    private val backupLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) exportProfiles(uri)
+    }
+    private val restoreLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importProfiles(uri)
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -215,6 +231,14 @@ class MainActivity : ComponentActivity() {
                                             onDismissRequest = { menuExpanded = false },
                                         ) {
                                             DropdownMenuItem(
+                                                text = { Text("프로필 백업") }, enabled = status == TapperStatus.IDLE,
+                                                onClick = { menuExpanded = false; backupLauncher.launch("TouchMaestro-backup.json") },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("프로필 복구 (기존 프로필 유지)") }, enabled = status == TapperStatus.IDLE,
+                                                onClick = { menuExpanded = false; restoreLauncher.launch(arrayOf("*/*")) },
+                                            )
+                                            DropdownMenuItem(
                                                 text = { Text("앱 업데이트") },
                                                 onClick = {
                                                     menuExpanded = false
@@ -283,6 +307,8 @@ class MainActivity : ComponentActivity() {
                             profileState = profileState,
                             onSelectProfile = repository::selectProfile,
                             onSetMode = { repository.updateConfig(config.copy(mode = it)) },
+                            onConvertToAdvanced = { repository.updateConfig(config.simpleToAdvanced()) },
+                            onMoveProfile = repository::moveSelectedProfile,
                             onAddProfile = repository::addProfile,
                             onDeleteProfile = repository::deleteSelectedProfile,
                             status = status,
@@ -351,6 +377,53 @@ class MainActivity : ComponentActivity() {
         outState.putBoolean("pickForTest", pickForTest.value)
         imageUri.value?.let { outState.putString("imageUri", it.toString()) }
         super.onSaveInstanceState(outState)
+    }
+
+    private fun exportProfiles(uri: Uri) {
+        if (TapperService.status.value != TapperStatus.IDLE) {
+            Toast.makeText(this, "실행을 종료한 뒤 백업하세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+        lifecycleScope.launch {
+            val success = withContext(Dispatchers.IO) {
+                runCatching {
+                    val backup = repository.exportBackup().toByteArray(StandardCharsets.UTF_8)
+                    require(backup.size <= ProfileBackup.MAX_BYTES)
+                    val output = contentResolver.openOutputStream(uri, "wt") ?: error("파일을 열 수 없습니다.")
+                    output.use { it.write(backup) }
+                }.isSuccess
+            }
+            Toast.makeText(this@MainActivity, if (success) "프로필을 백업했습니다." else "백업 파일을 저장하지 못했습니다.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importProfiles(uri: Uri) {
+        lifecycleScope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                runCatching {
+                    val input = contentResolver.openInputStream(uri) ?: error("파일을 열 수 없습니다.")
+                    val bytes = input.use {
+                        val output = ByteArrayOutputStream()
+                        val chunk = ByteArray(8192)
+                        while (true) {
+                            val read = it.read(chunk)
+                            if (read == -1) break
+                            require(output.size() + read <= ProfileBackup.MAX_BYTES)
+                            output.write(chunk, 0, read)
+                        }
+                        output.toByteArray()
+                    }
+                    val json = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+                    ProfileBackup.decode(json)
+                }
+            }
+            if (TapperService.status.value != TapperStatus.IDLE) {
+                Toast.makeText(this@MainActivity, "실행을 종료한 뒤 복구하세요.", Toast.LENGTH_LONG).show()
+            } else {
+                val count = imported.getOrNull()?.let { profiles -> runCatching { repository.restoreProfiles(profiles) }.getOrNull() }
+                Toast.makeText(this@MainActivity, if (count != null) "프로필 ${count}개를 추가 복구했습니다." else "백업 파일이 올바르지 않거나 읽을 수 없습니다.", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun refreshPermissions() {
