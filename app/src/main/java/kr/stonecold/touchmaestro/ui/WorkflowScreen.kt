@@ -33,6 +33,7 @@ fun WorkflowScreen(config: TapConfig, hasAccessibilityPermission: Boolean, onSav
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { actions[index] = action.copy(type = ActionType.TEXT) }) { Text(if (action.type == ActionType.TEXT) "✓ 문장 입력" else "문장 입력") }
+                            TextButton(onClick = { actions[index] = action.copy(type = ActionType.PAUSE) }) { Text(if (action.type == ActionType.PAUSE) "✓ 일시정지" else "일시정지") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { if (index > 0) { actions[index] = actions[index - 1]; actions[index - 1] = action } }, enabled = index > 0) { Text("↑") }
@@ -61,6 +62,8 @@ fun WorkflowScreen(config: TapConfig, hasAccessibilityPermission: Boolean, onSav
                                 Text("문장 입력을 사용하려면 접근성 서비스를 켜세요.")
                                 OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }, modifier = Modifier.fillMaxWidth()) { Text("접근성 설정 열기") }
                             }
+                        } else if (action.type == ActionType.PAUSE) {
+                            Text("조건이 일치하면 실행을 일시정지합니다. 플로팅 버튼에서 다시 시작할 수 있습니다.")
                         } else {
                             var expanded by remember { mutableStateOf(false) }
                             val keys = listOf("뒤로" to 4, "홈" to 3, "최근 앱" to 187, "엔터" to 66, "스페이스" to 62, "탭" to 61, "위" to 19, "아래" to 20, "왼쪽" to 21, "오른쪽" to 22, "확인" to 23, "볼륨 올리기" to 24, "볼륨 내리기" to 25)

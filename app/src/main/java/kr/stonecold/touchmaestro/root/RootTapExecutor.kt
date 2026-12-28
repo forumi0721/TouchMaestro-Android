@@ -1,5 +1,8 @@
 package kr.stonecold.touchmaestro.root
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Log
 import java.io.BufferedWriter
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -109,6 +112,28 @@ class RootTapExecutor(private val apkPath: String? = null) {
         } catch (_: Exception) {
             close()
             false
+        }
+    }
+
+    fun screenshot(): Bitmap? {
+        var proc: Process? = null
+        return try {
+            proc = ProcessBuilder("su", "-c", "screencap -p").start()
+            val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val bitmap = BitmapFactory.decodeStream(proc.inputStream, null, options)
+            val exitCode = proc.waitFor()
+            if (exitCode != 0) {
+                Log.w("TouchMaestro", "root screencap failed with exitCode=$exitCode")
+                bitmap?.recycle()
+                null
+            } else {
+                bitmap
+            }
+        } catch (e: Exception) {
+            Log.w("TouchMaestro", "root screencap failed", e)
+            null
+        } finally {
+            proc?.destroy()
         }
     }
 

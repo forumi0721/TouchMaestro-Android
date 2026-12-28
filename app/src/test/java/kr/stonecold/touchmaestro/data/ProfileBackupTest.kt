@@ -10,6 +10,7 @@ class ProfileBackupTest {
             WorkflowAction(type = ActionType.TEXT, text = "한글\n문장", delayMs = 4000000, conditionMode = ConditionMode.ANY, conditions = listOf(ColorCondition(TapPoint(4, 5), 0x123456, 9))),
             WorkflowAction(type = ActionType.SWIPE, start = TapPoint(10, 20), end = TapPoint(30, 40), durationMs = 500),
             WorkflowAction(type = ActionType.KEY, keyCode = 66),
+            WorkflowAction(type = ActionType.PAUSE, conditions = listOf(ColorCondition(TapPoint(7, 8), 0xABCDEF, 5))),
         ))
     private val state = ProfileState(listOf(TapProfile("id", "기본", config)), "id")
 

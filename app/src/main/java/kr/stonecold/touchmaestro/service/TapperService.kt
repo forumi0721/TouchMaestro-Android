@@ -1,5 +1,6 @@
 package kr.stonecold.touchmaestro.service
 
+import android.accessibilityservice.AccessibilityService
 import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationChannel
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kr.stonecold.touchmaestro.MainActivity
 import kr.stonecold.touchmaestro.R
 import kr.stonecold.touchmaestro.data.TapConfigRepository
@@ -121,7 +123,8 @@ class TapperService : Service() {
                     if (config.mode == ProfileMode.ADVANCED && actions.isNotEmpty()) {
                         val action = actions[index % actions.size]
                         if (action.conditions.isNotEmpty()) {
-                            val screenshot = TextInputService.screenshot()
+                            val outcome = TextInputService.screenshotWithResult()
+                            val screenshot = outcome.bitmap ?: rootExecutor.screenshot()
                             val matches = screenshot?.let { bitmap ->
                                 try { conditionsMatch(action.conditions, action.conditionMode) { point ->
                                     if (point.x in 0 until bitmap.width && point.y in 0 until bitmap.height) bitmap[point.x, point.y] else null
@@ -129,7 +132,12 @@ class TapperService : Service() {
                             }
                             if (_status.value != TapperStatus.RUNNING || config !== runningConfig) continue
                             if (matches == null) {
-                                _errorMessage.value = "색상 확인에 실패했습니다. 접근성 서비스와 좌표를 확인하세요."
+                                _errorMessage.value = when {
+                                    outcome.serviceDisconnected -> "접근성 서비스가 연결되어 있지 않습니다. 접근성 서비스를 다시 켜세요."
+                                    outcome.errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> "보안 화면에서는 색상을 확인할 수 없습니다."
+                                    outcome.errorCode != null -> "색상 확인에 실패했습니다. (오류 코드: ${outcome.errorCode}) 접근성 서비스와 좌표를 확인하세요."
+                                    else -> "색상 확인에 실패했습니다. 접근성 서비스와 좌표를 확인하세요."
+                                }
                                 serviceScope.launch { stopTapper() }
                                 break
                             }
@@ -141,11 +149,18 @@ class TapperService : Service() {
                             }
                         }
                         if (_status.value != TapperStatus.RUNNING || config !== runningConfig) continue
+                        if (action.type == ActionType.PAUSE) {
+                            index = (index + 1) % actions.size
+                            serviceScope.launch { pauseTapper() }
+                            delay(100)
+                            continue
+                        }
                         ok = when (action.type) {
                             ActionType.TAP -> rootExecutor.tap(action.start.x, action.start.y)
                             ActionType.SWIPE -> rootExecutor.swipe(action.start.x, action.start.y, action.end.x, action.end.y, action.durationMs)
                             ActionType.KEY -> rootExecutor.key(action.keyCode)
                             ActionType.TEXT -> if (testScreenActive) action.text.isNotEmpty() else TextInputService.insert(action.text)
+                            ActionType.PAUSE -> true
                         }
                         if (ok && action.type == ActionType.KEY) _lastKey.value = action.keyCode
                         if (ok && action.type == ActionType.TEXT) _lastText.value = action.text
@@ -157,6 +172,7 @@ class TapperService : Service() {
                         wait = config.intervalMs
                         index = (index + 1) % activePoints.size
                     } else { delay(100); continue }
+                    if (!isActive || _status.value != TapperStatus.RUNNING) break
                     if (!ok) {
                         _errorMessage.value = if (config.mode == ProfileMode.ADVANCED && config.actions.getOrNull(index)?.type == ActionType.TEXT) "문자 입력에 실패했습니다. 접근성 서비스를 켜고 편집 가능한 입력란을 선택하세요." else "명령 실행에 실패했습니다."
                         serviceScope.launch { stopTapper() }
@@ -177,7 +193,7 @@ class TapperService : Service() {
         if (workflowAction?.conditions?.getOrNull(conditionIndex) == null) { stopTapper(); return }
         serviceScope.launch {
             delay(700)
-            val bitmap = TextInputService.screenshot()
+            val bitmap = TextInputService.screenshot() ?: withContext(Dispatchers.IO) { rootExecutor.screenshot() }
             if (bitmap == null) {
                 _errorMessage.value = "화면 색상을 읽지 못했습니다. 접근성 서비스를 확인하세요."
                 stopTapper()
@@ -245,6 +261,14 @@ class TapperService : Service() {
         pickerView = null
     }
 
+    private fun pauseTapper() {
+        if (_status.value != TapperStatus.RUNNING) return
+        _status.value = TapperStatus.PAUSED
+        TapperTileService.requestUpdate(this)
+        updateFloatingButtonAppearance()
+        updateNotification(TapperStatus.PAUSED.label)
+    }
+
     private fun togglePauseResume() {
         val next = when (_status.value) {
             TapperStatus.RUNNING -> TapperStatus.PAUSED
@@ -258,12 +282,12 @@ class TapperService : Service() {
     }
 
     private fun stopTapper() {
+        _status.value = TapperStatus.IDLE
         tapJob?.cancel()
         tapJob = null
         rootExecutor.close()
         removeFloatingButton()
         removePicker()
-        _status.value = TapperStatus.IDLE
         TapperTileService.requestUpdate(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

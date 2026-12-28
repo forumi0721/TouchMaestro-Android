@@ -10,7 +10,7 @@ enum class ProfileMode { SIMPLE, ADVANCED }
 enum class ConditionMode { ALL, ANY }
 data class ColorCondition(val point: TapPoint = TapPoint(0, 0), val color: Int = 0, val tolerance: Int = 0)
 
-enum class ActionType { TAP, SWIPE, KEY, TEXT }
+enum class ActionType { TAP, SWIPE, KEY, TEXT, PAUSE }
 data class WorkflowAction(
     val type: ActionType = ActionType.TAP,
     val start: TapPoint = TapPoint(300, 800),

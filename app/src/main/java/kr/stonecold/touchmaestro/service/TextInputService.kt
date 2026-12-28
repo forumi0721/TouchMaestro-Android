@@ -3,6 +3,7 @@ package kr.stonecold.touchmaestro.service
 import android.accessibilityservice.AccessibilityService
 import android.os.Bundle
 import android.graphics.Bitmap
+import android.util.Log
 import android.view.Display
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -12,6 +13,12 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+data class ScreenshotOutcome(
+    val bitmap: Bitmap?,
+    val errorCode: Int? = null,
+    val serviceDisconnected: Boolean = false,
+)
 
 class TextInputService : AccessibilityService() {
     override fun onServiceConnected() { instance = this }
@@ -38,26 +45,81 @@ class TextInputService : AccessibilityService() {
     }
 
     companion object {
+        private const val TAG = "TouchMaestro"
         @Volatile private var instance: TextInputService? = null
-        suspend fun screenshot(): Bitmap? {
+
+        suspend fun screenshot(): Bitmap? = screenshotWithResult().bitmap
+
+        suspend fun screenshotWithResult(): ScreenshotOutcome {
+            var lastErrorCode: Int? = null
             repeat(3) { attempt ->
-                val service = instance ?: return null
-                val result = withTimeoutOrNull(3000) { withContext(Dispatchers.Main) {
-                    suspendCancellableCoroutine { continuation ->
-                        try { service.takeScreenshot(Display.DEFAULT_DISPLAY, service.mainExecutor, object : TakeScreenshotCallback {
-                            override fun onSuccess(result: ScreenshotResult) {
-                                val buffer = result.hardwareBuffer
-                                val bitmap = try { Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false) } catch (_: IllegalArgumentException) { null } finally { buffer.close() }
-                                if (continuation.isActive) continuation.resume(bitmap) else bitmap?.recycle()
+                val service = instance
+                if (service == null) {
+                    Log.w(TAG, "takeScreenshot skipped: accessibility service not connected (attempt=$attempt)")
+                    return ScreenshotOutcome(bitmap = null, serviceDisconnected = true)
+                }
+                val result = withTimeoutOrNull(3000) {
+                    withContext(Dispatchers.Main) {
+                        suspendCancellableCoroutine { continuation ->
+                            try {
+                                service.takeScreenshot(
+                                    Display.DEFAULT_DISPLAY,
+                                    service.mainExecutor,
+                                    object : TakeScreenshotCallback {
+                                        override fun onSuccess(result: ScreenshotResult) {
+                                            val buffer = result.hardwareBuffer
+                                            val bitmap = try {
+                                                Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                                    ?.copy(Bitmap.Config.ARGB_8888, false)
+                                            } catch (e: IllegalArgumentException) {
+                                                Log.w(TAG, "takeScreenshot buffer copy failed (attempt=$attempt)", e)
+                                                null
+                                            } finally {
+                                                buffer.close()
+                                            }
+                                            if (continuation.isActive) {
+                                                continuation.resume(ScreenshotOutcome(bitmap = bitmap))
+                                            } else {
+                                                bitmap?.recycle()
+                                            }
+                                        }
+
+                                        override fun onFailure(errorCode: Int) {
+                                            Log.w(TAG, "takeScreenshot failed: errorCode=$errorCode (attempt=$attempt)")
+                                            if (continuation.isActive) {
+                                                continuation.resume(ScreenshotOutcome(bitmap = null, errorCode = errorCode))
+                                            }
+                                        }
+                                    },
+                                )
+                            } catch (e: SecurityException) {
+                                Log.w(TAG, "takeScreenshot SecurityException (attempt=$attempt)", e)
+                                if (continuation.isActive) {
+                                    continuation.resume(
+                                        ScreenshotOutcome(
+                                            bitmap = null,
+                                            errorCode = ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS,
+                                        ),
+                                    )
+                                }
                             }
-                            override fun onFailure(errorCode: Int) { if (continuation.isActive) continuation.resume(null) }
-                        }) } catch (_: SecurityException) { if (continuation.isActive) continuation.resume(null) }
+                        }
                     }
-                } }
-                if (result != null) return result
-                if (attempt < 2) delay(400)
+                }
+                if (result == null) {
+                    Log.w(TAG, "takeScreenshot timed out (attempt=$attempt)")
+                    lastErrorCode = null
+                } else if (result.bitmap != null) {
+                    return result
+                } else {
+                    lastErrorCode = result.errorCode
+                    if (!shouldRetryScreenshot(result.errorCode)) {
+                        return result
+                    }
+                }
+                if (attempt < 2) delay(screenshotRetryDelayMs(lastErrorCode, attempt))
             }
-            return null
+            return ScreenshotOutcome(bitmap = null, errorCode = lastErrorCode)
         }
 
         suspend fun insert(text: String): Boolean = withContext(Dispatchers.Main) {
@@ -65,6 +127,13 @@ class TextInputService : AccessibilityService() {
         }
     }
 }
+
+internal fun shouldRetryScreenshot(errorCode: Int?): Boolean =
+    errorCode != AccessibilityService.ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS &&
+        errorCode != AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
+
+internal fun screenshotRetryDelayMs(errorCode: Int?, attempt: Int): Long =
+    if (errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT) 1050L else 400L
 
 internal fun insertTextAtSelection(old: String, start: Int, end: Int, text: String): String? {
     if (start !in 0..old.length || end !in start..old.length) return null
