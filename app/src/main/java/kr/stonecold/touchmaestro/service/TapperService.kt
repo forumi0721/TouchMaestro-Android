@@ -61,7 +61,6 @@ class TapperService : Service() {
     private var windowManager: WindowManager? = null
     private var floatingButton: TextView? = null
     private var profileButton: TextView? = null
-    private var profileStatus: TextView? = null
     private var profileContainer: View? = null
     private var floatingBubble: TextView? = null
     private var floatingProfileName = ""
@@ -147,7 +146,7 @@ class TapperService : Service() {
                             ActionType.TAP -> rootExecutor.tap(action.start.x, action.start.y)
                             ActionType.SWIPE -> rootExecutor.swipe(action.start.x, action.start.y, action.end.x, action.end.y, action.durationMs)
                             ActionType.KEY -> rootExecutor.key(action.keyCode)
-                            ActionType.TEXT -> TextInputService.insert(action.text)
+                            ActionType.TEXT -> if (testScreenActive) action.text.isNotEmpty() else TextInputService.insert(action.text)
                         }
                         if (ok && action.type == ActionType.KEY) _lastKey.value = action.keyCode
                         if (ok && action.type == ActionType.TEXT) _lastText.value = action.text
@@ -356,11 +355,11 @@ class TapperService : Service() {
         }
         fun control(label: String) = TextView(this).apply {
             text = label
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            minHeight = dp(48)
-            minWidth = dp(48)
+            minHeight = dp(36)
+            minWidth = dp(36)
             isClickable = true
             isFocusable = true
         }
@@ -368,15 +367,8 @@ class TapperService : Service() {
         val selectedProfile = TapConfigRepository(this).state.value.selected
         floatingProfileName = selectedProfile.name
         val profile = TextView(this).apply {
-            textSize = 14f
+            textSize = 13f
             setTextColor(Color.WHITE)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val status = TextView(this).apply {
-            textSize = 11f
-            setTextColor("#B8C7D8".toColorInt())
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -385,62 +377,54 @@ class TapperService : Service() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), 0, dp(8), 0)
-            background = rounded("#354A60", 14)
+            background = rounded("#354A60", 12)
             isClickable = true
             isFocusable = true
             addView(profile)
-            addView(status)
             setOnClickListener { showProfilePicker() }
         }
-        val handle = control("⠿").apply {
-            textSize = 20f
-            setTextColor("#B8C7D8".toColorInt())
-            contentDescription = "일시정지 중 플로팅 창 이동"
-        }
         val collapse = control("−").apply {
-            textSize = 24f
+            textSize = 20f
             contentDescription = "플로팅 창 접기"
         }
         val start = control("").apply { setOnClickListener { togglePauseResume() } }
         val stop = control("■  종료").apply {
             setTextColor("#FFDAD6".toColorInt())
-            background = rounded("#64312F")
+            background = rounded("#64312F", 18)
             contentDescription = "자동 터치 종료"
             setOnClickListener { stopTapper() }
         }
         val bubble = control("◎").apply {
-            textSize = 26f
+            textSize = 22f
             contentDescription = "플로팅 창 펼치기"
-            background = rounded("#285B89", 26)
+            background = rounded("#285B89", 21)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(handle, LinearLayout.LayoutParams(dp(48), dp(48)))
-            addView(profileArea, LinearLayout.LayoutParams(0, dp(56), 1f))
-            addView(collapse, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(profileArea, LinearLayout.LayoutParams(0, dp(34), 1f))
+            addView(collapse, LinearLayout.LayoutParams(dp(34), dp(34)))
         }
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(start, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
-            addView(stop, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
+            addView(start, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(3) })
+            addView(stop, LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginStart = dp(3) })
         }
         val expanded = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(3), dp(6), dp(6))
-            addView(header, LinearLayout.LayoutParams(dp(232), dp(56)))
-            addView(buttons, LinearLayout.LayoutParams(dp(232), dp(48)))
+            setPadding(dp(5), dp(4), dp(5), dp(5))
+            addView(header, LinearLayout.LayoutParams(dp(176), dp(36)))
+            addView(buttons, LinearLayout.LayoutParams(dp(176), dp(36)).apply { topMargin = dp(4) })
         }
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded("#F01C2635", 24).apply { setStroke(dp(1), "#6B8098".toColorInt()) }
+            background = rounded("#F01C2635", 18).apply { setStroke(dp(1), "#6B8098".toColorInt()) }
             elevation = dp(8).toFloat()
             addView(expanded)
-            addView(bubble, LinearLayout.LayoutParams(dp(52), dp(52)))
+            addView(bubble, LinearLayout.LayoutParams(dp(42), dp(42)))
         }
         profileButton = profile
-        profileStatus = status
         profileContainer = profileArea
         floatingButton = start
         floatingBubble = bubble
@@ -517,7 +501,6 @@ class TapperService : Service() {
                 }
             }
         }
-        enableDrag(handle)
         enableDrag(profileArea)
         enableDrag(start)
         enableDrag(stop)
@@ -564,7 +547,6 @@ class TapperService : Service() {
         button.contentDescription = if (isPaused) "자동 터치 시작" else "자동 터치 일시정지"
         val mode = if (runningConfig?.mode == ProfileMode.ADVANCED) "Advanced" else "단순"
         profileButton?.text = getString(R.string.floating_profile_name, floatingProfileName)
-        profileStatus?.text = getString(R.string.floating_profile_status, mode, if (isPaused) "일시정지" else "실행 중")
         profileContainer?.contentDescription = "프로필 $floatingProfileName, $mode, ${if (isPaused) "일시정지" else "실행 중"}, 프로필 선택"
         floatingBubble?.text = if (isPaused) "◎" else "◉"
         floatingBubble?.background = GradientDrawable().apply {
@@ -574,7 +556,7 @@ class TapperService : Service() {
         floatingBubble?.contentDescription = "플로팅 창 펼치기, ${if (isPaused) "일시정지" else "실행 중"}"
         button.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = 24f * resources.displayMetrics.density
+            cornerRadius = 18f * resources.displayMetrics.density
             setColor(if (isPaused) "#2563EB".toColorInt() else "#B45309".toColorInt())
         }
     }
@@ -583,7 +565,6 @@ class TapperService : Service() {
         profileDialog?.dismiss()
         profileDialog = null
         profileButton = null
-        profileStatus = null
         profileContainer = null
         floatingBubble = null
         runningConfig = null
@@ -673,6 +654,9 @@ class TapperService : Service() {
 
         private val _errorMessage = MutableStateFlow<String?>(null)
         val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+        @Volatile private var testScreenActive = false
+        fun setTestScreenActive(active: Boolean) { testScreenActive = active }
 
         fun start(context: Context) {
             val intent = Intent(context, TapperService::class.java).apply {

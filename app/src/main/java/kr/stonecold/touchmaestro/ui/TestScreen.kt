@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,7 +36,10 @@ fun TestScreen(modifier: Modifier = Modifier, imageUri: Uri? = null) {
         }
     }
     var path by remember { mutableStateOf<List<Offset>>(emptyList()) }
-    var sampleText by remember { mutableStateOf("") }
+    DisposableEffect(Unit) {
+        TapperService.setTestScreenActive(true)
+        onDispose { TapperService.setTestScreenActive(false) }
+    }
     val lastText by TapperService.lastText.collectAsStateWithLifecycle()
     val lastKey by TapperService.lastKey.collectAsStateWithLifecycle()
     val color = MaterialTheme.colorScheme.primary
@@ -71,6 +73,5 @@ fun TestScreen(modifier: Modifier = Modifier, imageUri: Uri? = null) {
                 Text(lastKey?.let { "마지막 실행 키: ${KeyEvent.keyCodeToString(it)} ($it)" } ?: "키 입력 대기 중")
             }
         }
-        OutlinedTextField(value = sampleText, onValueChange = { sampleText = it }, label = { Text("문장 입력 테스트") }, modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp))
     }
 }
