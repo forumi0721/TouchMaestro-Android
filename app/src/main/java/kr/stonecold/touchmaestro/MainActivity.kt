@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private val hasNotificationPermissionState = mutableStateOf(false)
     private val showSettingsState = mutableStateOf(false)
     private val imageUri = mutableStateOf<Uri?>(null)
+    private val showCoordinatePicker = mutableStateOf(false)
     private val imageConfig = mutableStateOf<TapConfig?>(null)
     private val colorImageSelection = mutableStateOf<Pair<Int, Int>?>(null)
     private val workflowImageIndex = mutableStateOf<Int?>(null)
@@ -115,6 +116,7 @@ class MainActivity : ComponentActivity() {
             val colorCondition = savedInstanceState.getInt("colorImageCondition", -1)
             colorImageSelection.value = if (colorAction >= 0 && colorCondition >= 0) colorAction to colorCondition else null
             pickForTest.value = savedInstanceState.getBoolean("pickForTest")
+            showCoordinatePicker.value = savedInstanceState.getBoolean("showCoordinatePicker")
             imageUri.value = savedInstanceState.getString("imageUri")?.toUri()
             val current = repository.state.value.selected.config
             val action = current.actions.getOrNull(actionIndex)
@@ -148,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 val settingsScrollState = rememberScrollState()
                 val mainScrollState = rememberScrollState()
                 val selectedImage by imageUri
+                val isCoordinatePickerVisible by showCoordinatePicker
                 LaunchedEffect(showTest) {
                     if (showTest) {
                         sawActiveInTest = status != TapperStatus.IDLE
@@ -168,7 +171,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                BackHandler(enabled = selectedImage == null && (showSettings || showTest)) {
+                BackHandler(enabled = selectedImage == null && !isCoordinatePickerVisible && (showSettings || showTest)) {
                     if (showSettings) {
                         showSettings = false
                     } else {
@@ -180,9 +183,9 @@ class MainActivity : ComponentActivity() {
                     visible = showUpdateDialog,
                     onDismiss = { showUpdateDialog = false },
                 )
-                if (selectedImage != null) {
-                    val colorSelection = colorImageSelection.value
-                    if (colorSelection != null) ImageColorScreen(uri = selectedImage!!, onSave = { point, color ->
+                if (selectedImage != null && colorImageSelection.value != null) {
+                    val colorSelection = colorImageSelection.value!!
+                    ImageColorScreen(uri = selectedImage!!, onSave = { point, color ->
                         val current = repository.state.value.selected.config
                         val actions = current.actions.toMutableList()
                         val action = actions.getOrNull(colorSelection.first)
@@ -194,8 +197,10 @@ class MainActivity : ComponentActivity() {
                         }
                         colorImageSelection.value = null
                         imageUri.value = null
-                    }, onBack = { colorImageSelection.value = null; imageUri.value = null }) else ImageTouchScreen(
-                        uri = selectedImage!!,
+                    }, onBack = { colorImageSelection.value = null; imageUri.value = null })
+                } else if (isCoordinatePickerVisible || (selectedImage != null && colorImageSelection.value == null)) {
+                    ImageTouchScreen(
+                        uri = selectedImage,
                         config = imageConfig.value,
                         onSave = { updated ->
                             val actionIndex = workflowImageIndex.value
@@ -207,10 +212,15 @@ class MainActivity : ComponentActivity() {
                                     repository.updateConfig(current.copy(actions = actions))
                                 }
                             } else repository.updateConfig(updated)
+                            showCoordinatePicker.value = false
                             workflowImageIndex.value = null
                             imageUri.value = null
                         },
-                        onBack = { workflowImageIndex.value = null; imageUri.value = null },
+                        onBack = {
+                            showCoordinatePicker.value = false
+                            workflowImageIndex.value = null
+                            imageUri.value = null
+                        },
                     )
                 } else if (showTest) {
                     TestScreen(imageUri = testImg)
@@ -261,11 +271,12 @@ class MainActivity : ComponentActivity() {
                                 imageConfig.value = draft.copy(count = if (action.type == ActionType.SWIPE) 2 else 1, points = listOf(action.start, action.end))
                                 pickForTest.value = false
                                 imagePicker.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            } else if (Settings.canDrawOverlays(this)) {
-                                TapperService.pick(this, index)
-                                moveTaskToBack(true)
                             } else {
-                                overlaySettingsLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()))
+                                val action = draft.actions[index]
+                                workflowImageIndex.value = index
+                                imageConfig.value = draft.copy(count = if (action.type == ActionType.SWIPE) 2 else 1, points = listOf(action.start, action.end))
+                                imageUri.value = null
+                                showCoordinatePicker.value = true
                             }
                         }, onPickColor = { draft, index, conditionIndex, image ->
                             repository.updateConfig(draft)
@@ -284,12 +295,10 @@ class MainActivity : ComponentActivity() {
                             onBack = { showSettings = false },
                             onPick = { updated ->
                                 repository.updateConfig(updated)
-                                if (Settings.canDrawOverlays(this)) {
-                                    TapperService.pick(this)
-                                    moveTaskToBack(true)
-                                } else {
-                                    overlaySettingsLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:$packageName".toUri()))
-                                }
+                                workflowImageIndex.value = null
+                                imageConfig.value = updated
+                                imageUri.value = null
+                                showCoordinatePicker.value = true
                             },
                             onPickImage = { updated ->
                                 repository.updateConfig(updated)
@@ -375,6 +384,7 @@ class MainActivity : ComponentActivity() {
         outState.putInt("colorImageAction", colorImageSelection.value?.first ?: -1)
         outState.putInt("colorImageCondition", colorImageSelection.value?.second ?: -1)
         outState.putBoolean("pickForTest", pickForTest.value)
+        outState.putBoolean("showCoordinatePicker", showCoordinatePicker.value)
         imageUri.value?.let { outState.putString("imageUri", it.toString()) }
         super.onSaveInstanceState(outState)
     }

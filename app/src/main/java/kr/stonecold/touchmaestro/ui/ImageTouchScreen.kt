@@ -1,5 +1,8 @@
 package kr.stonecold.touchmaestro.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -25,21 +28,36 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kr.stonecold.touchmaestro.model.TapConfig
 import kr.stonecold.touchmaestro.model.TapPoint
 import kotlin.math.roundToInt
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 @Composable
-fun ImageTouchScreen(uri: Uri, config: TapConfig?, onSave: (TapConfig) -> Unit, onBack: () -> Unit) {
+fun ImageTouchScreen(uri: Uri?, config: TapConfig?, onSave: (TapConfig) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
+    val view = LocalView.current
     val bitmap by produceState<android.graphics.Bitmap?>(null, uri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) }.getOrNull()
+        value = if (uri == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) }.getOrNull()
+            }
         }
     }
     var edited by remember(config) { mutableStateOf(config) }
@@ -50,6 +68,20 @@ fun ImageTouchScreen(uri: Uri, config: TapConfig?, onSave: (TapConfig) -> Unit, 
     var panelSize by remember { mutableStateOf(IntSize.Zero) }
     var panelPosition by remember { mutableStateOf<Offset?>(null) }
     var changed by remember(config) { mutableStateOf(false) }
+    var hideNavigationBar by remember { mutableStateOf(false) }
+    DisposableEffect(view, hideNavigationBar) {
+        val window = context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (hideNavigationBar) {
+            controller?.hide(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            controller?.show(WindowInsetsCompat.Type.navigationBars())
+        }
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.navigationBars())
+        }
+    }
     BackHandler {
         val result = edited
         if (changed && result != null) onSave(result) else onBack()
@@ -58,6 +90,8 @@ fun ImageTouchScreen(uri: Uri, config: TapConfig?, onSave: (TapConfig) -> Unit, 
     Box(Modifier.fillMaxSize().background(Color.Black).onSizeChanged { containerSize = it }) {
         bitmap?.let { image ->
             Image(image.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+        if (uri == null || bitmap != null) {
             Canvas(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }.pointerInput(edited, origin) {
                 detectTapGestures { position ->
                     last = position
@@ -103,14 +137,20 @@ fun ImageTouchScreen(uri: Uri, config: TapConfig?, onSave: (TapConfig) -> Unit, 
                 Text(
                     text = when {
                         edited == null -> "좌표 설정을 복원하지 못했습니다. 다시 선택해 주세요."
-                        bitmap == null -> "이미지를 불러오는 중이거나 열 수 없습니다."
+                        uri != null && bitmap == null -> "이미지를 불러오는 중이거나 열 수 없습니다."
                         else -> "지점 ${index + 1} / ${edited!!.count} 선택 중"
                     },
                     color = Color.White,
                 )
+                OutlinedButton(
+                    onClick = { hideNavigationBar = !hideNavigationBar },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (hideNavigationBar) "내비게이션바 보이기" else "내비게이션바 숨기기")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) { Text("취소") }
-                    Button(onClick = { edited?.let(onSave) }, enabled = bitmap != null && edited != null, modifier = Modifier.weight(1f)) { Text("저장") }
+                    Button(onClick = { edited?.let(onSave) }, enabled = (uri == null || bitmap != null) && edited != null, modifier = Modifier.weight(1f)) { Text("저장") }
                 }
             }
         }

@@ -83,7 +83,6 @@ class TapperService : Service() {
         when (intent?.action) {
             ACTION_START -> startTapper()
             ACTION_STOP -> stopTapper()
-            ACTION_PICK -> startPicker(intent.getIntExtra(EXTRA_ACTION_INDEX, -1))
             ACTION_PICK_COLOR -> startColorPicker(intent.getIntExtra(EXTRA_ACTION_INDEX, -1), intent.getIntExtra(EXTRA_CONDITION_INDEX, -1))
         }
         return START_NOT_STICKY
@@ -167,81 +166,6 @@ class TapperService : Service() {
                 } else delay(100)
             }
         }
-    }
-
-    private fun startPicker(actionIndex: Int) {
-        if (_status.value != TapperStatus.IDLE || pickerView != null) return
-        startForegroundCompat(buildNotification("좌표 선택 중"))
-        val repository = TapConfigRepository(this)
-        val profileId = repository.state.value.selectedId
-        val original = repository.state.value.selected.config
-        val workflowAction = original.actions.getOrNull(actionIndex)?.takeIf { it.type == ActionType.TAP || it.type == ActionType.SWIPE }
-        if (actionIndex >= 0 && workflowAction == null) { stopTapper(); return }
-        var config = if (workflowAction != null) original.copy(count = if (workflowAction.type == ActionType.SWIPE) 2 else 1, points = listOf(workflowAction.start, workflowAction.end)) else original
-        var index = 0
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        val location = IntArray(2)
-        val overlay = object : View(this) {
-            override fun onDraw(canvas: Canvas) {
-                super.onDraw(canvas)
-                paint.color = Color.argb(65, 0, 0, 0)
-                canvas.drawColor(paint.color)
-                getLocationOnScreen(location)
-                config.points.take(config.count).forEachIndexed { pointIndex, point ->
-                    val x = (point.x - location[0]).toFloat()
-                    val y = (point.y - location[1]).toFloat()
-                    paint.color = if (pointIndex == index) Color.YELLOW else Color.CYAN
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = 4f
-                    canvas.drawCircle(x, y, 25f, paint)
-                    paint.style = Paint.Style.FILL
-                    paint.textSize = 30f
-                    canvas.drawText("${pointIndex + 1}", x + 28f, y, paint)
-                }
-            }
-            override fun onTouchEvent(event: MotionEvent): Boolean {
-                if (event.action == MotionEvent.ACTION_UP) {
-                    val points = config.points.toMutableList()
-                    points[index] = TapPoint(event.rawX.toInt(), event.rawY.toInt())
-                    config = config.copy(points = points)
-                    if (workflowAction != null) {
-                        val updatedActions = original.actions.toMutableList()
-                        updatedActions[actionIndex] = workflowAction.copy(start = points[0], end = if (workflowAction.type == ActionType.SWIPE) points[1] else workflowAction.end)
-                        repository.updateConfig(original.copy(actions = updatedActions), profileId)
-                    } else repository.updateConfig(config, profileId)
-                    index = (index + 1) % config.count
-                    pickerButton?.text = getString(R.string.picker_progress, index + 1)
-                    invalidate()
-                    performClick()
-                }
-                return true
-            }
-            override fun performClick(): Boolean { super.performClick(); return true }
-        }
-        pickerView = overlay
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.START }
-        windowManager?.addView(overlay, params)
-        pickerButton = Button(this).apply {
-            text = getString(R.string.picker_progress, 1)
-            setOnClickListener {
-                startActivity(Intent(this@TapperService, MainActivity::class.java).apply {
-                    action = ACTION_RETURN_FROM_PICKER
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                })
-                stopTapper()
-            }
-        }
-        val buttonParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.END; y = 120 }
-        windowManager?.addView(pickerButton, buttonParams)
     }
 
     private fun startColorPicker(actionIndex: Int, conditionIndex: Int) {
@@ -636,7 +560,6 @@ class TapperService : Service() {
         private const val EXTRA_CONDITION_INDEX = "condition_index"
         private const val ACTION_PICK_COLOR = "kr.stonecold.touchmaestro.action.PICK_COLOR"
         const val ACTION_START = "kr.stonecold.touchmaestro.action.START"
-        const val ACTION_PICK = "kr.stonecold.touchmaestro.action.PICK"
         const val ACTION_STOP = "kr.stonecold.touchmaestro.action.STOP"
         const val ACTION_RETURN_FROM_PICKER = "kr.stonecold.touchmaestro.action.RETURN_FROM_PICKER"
         private const val CHANNEL_ID = "root_tapper_channel"
@@ -663,10 +586,6 @@ class TapperService : Service() {
                 action = ACTION_START
             }
             context.startForegroundService(intent)
-        }
-
-        fun pick(context: Context, actionIndex: Int = -1) {
-            context.startForegroundService(Intent(context, TapperService::class.java).setAction(ACTION_PICK).putExtra(EXTRA_ACTION_INDEX, actionIndex))
         }
 
         fun pickColor(context: Context, actionIndex: Int, conditionIndex: Int) {
