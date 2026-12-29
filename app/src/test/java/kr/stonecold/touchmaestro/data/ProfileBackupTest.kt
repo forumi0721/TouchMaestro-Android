@@ -6,7 +6,7 @@ import org.junit.Test
 
 class ProfileBackupTest {
     private val config = TapConfig(count = 2, intervalMs = 200, points = listOf(TapPoint(1, 2), TapPoint(3, 4)),
-        mode = ProfileMode.ADVANCED, actions = listOf(
+        mode = ProfileMode.ADVANCED, executionMode = ExecutionMode.REPEAT, repeatCount = 7, durationSeconds = 15, actions = listOf(
             WorkflowAction(type = ActionType.TEXT, text = "한글\n문장", delayMs = 4000000, conditionMode = ConditionMode.ANY, conditions = listOf(ColorCondition(TapPoint(4, 5), 0x123456, 9))),
             WorkflowAction(type = ActionType.SWIPE, start = TapPoint(10, 20), end = TapPoint(30, 40), durationMs = 500),
             WorkflowAction(type = ActionType.KEY, keyCode = 66),
@@ -16,6 +16,13 @@ class ProfileBackupTest {
 
     @Test fun roundTripPreservesWorkflowAndUnicode() {
         assertEquals(state.profiles, ProfileBackup.decode(ProfileBackup.encode(state)))
+    }
+
+    @Test fun oldBackupDefaultsToInfinite() {
+        val old = org.json.JSONObject(ProfileBackup.encode(state))
+        val profile = old.getJSONArray("profiles").getJSONObject(0)
+        profile.remove("executionMode"); profile.remove("repeatCount"); profile.remove("durationSeconds")
+        assertEquals(ExecutionMode.INFINITE, ProfileBackup.decode(old.toString()).single().config.executionMode)
     }
 
     @Test fun mergeRetainsOriginalsAndAvoidsDuplicateIdsAndNames() {

@@ -17,6 +17,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.MotionEvent
@@ -51,6 +52,7 @@ import kr.stonecold.touchmaestro.data.TapConfigRepository
 import kr.stonecold.touchmaestro.model.TapPoint
 import kr.stonecold.touchmaestro.model.TapConfig
 import kr.stonecold.touchmaestro.model.conditionsMatch
+import kr.stonecold.touchmaestro.model.ExecutionMode
 import kr.stonecold.touchmaestro.model.ProfileMode
 import kr.stonecold.touchmaestro.model.ActionType
 import kr.stonecold.touchmaestro.model.TapperStatus
@@ -70,6 +72,7 @@ class TapperService : Service() {
     @Volatile private var runningConfig: TapConfig? = null
     private var floatingControls: View? = null
     private var tapJob: Job? = null
+    private val progress = ExecutionProgress { SystemClock.elapsedRealtime() }
     private var pickerView: View? = null
     private var pickerButton: Button? = null
 
@@ -99,6 +102,7 @@ class TapperService : Service() {
         startForegroundCompat(buildNotification("일시 중지"))
         _status.value = TapperStatus.PAUSED
         TapperTileService.requestUpdate(this)
+        progress.reset()
         runningConfig = TapConfigRepository(this).config.value
         showFloatingButton()
 
@@ -116,6 +120,10 @@ class TapperService : Service() {
                 if (_status.value == TapperStatus.RUNNING) {
                     val config = runningConfig ?: break
                     if (config !== previousConfig) { index = 0; previousConfig = config }
+                    if (progress.isComplete(config)) {
+                        withContext(Dispatchers.Main) { if (_status.value == TapperStatus.RUNNING && runningConfig === config) stopTapper() }
+                        continue
+                    }
                     val activePoints = config.points.take(config.count)
                     val actions = config.actions
                     val ok: Boolean
@@ -144,14 +152,16 @@ class TapperService : Service() {
                             if (_status.value != TapperStatus.RUNNING) continue
                             if (!matches) {
                                 index = (index + 1) % actions.size
-                                delay(action.delayMs.coerceAtLeast(100))
+                                if (index == 0 && config === runningConfig) progress.completeCycle()
+                                if (!progress.isComplete(config)) delay(if (config.executionMode == ExecutionMode.DURATION) action.delayMs.coerceAtLeast(100).coerceAtMost(progress.remainingMs(config)) else action.delayMs.coerceAtLeast(100))
                                 continue
                             }
                         }
-                        if (_status.value != TapperStatus.RUNNING || config !== runningConfig) continue
+                        if (_status.value != TapperStatus.RUNNING || config !== runningConfig || progress.isComplete(config)) continue
                         if (action.type == ActionType.PAUSE) {
                             index = (index + 1) % actions.size
-                            serviceScope.launch { pauseTapper() }
+                            if (index == 0 && config === runningConfig) progress.completeCycle()
+                            withContext(Dispatchers.Main) { pauseTapper() }
                             delay(100)
                             continue
                         }
@@ -165,20 +175,25 @@ class TapperService : Service() {
                         if (ok && action.type == ActionType.KEY) _lastKey.value = action.keyCode
                         if (ok && action.type == ActionType.TEXT) _lastText.value = action.text
                         wait = action.delayMs
-                        if (ok) index = (index + 1) % actions.size
+                        if (ok) {
+                            index = (index + 1) % actions.size
+                            if (index == 0 && config === runningConfig) progress.completeCycle()
+                        }
                     } else if (config.mode == ProfileMode.SIMPLE && activePoints.isNotEmpty()) {
                         val point = activePoints[index % activePoints.size]
                         ok = rootExecutor.tap(point.x, point.y)
                         wait = config.intervalMs
                         index = (index + 1) % activePoints.size
+                        if (ok && index == 0) progress.completeCycle()
                     } else { delay(100); continue }
-                    if (!isActive || _status.value != TapperStatus.RUNNING) break
+                    if (!isActive) break
                     if (!ok) {
                         _errorMessage.value = if (config.mode == ProfileMode.ADVANCED && config.actions.getOrNull(index)?.type == ActionType.TEXT) "문자 입력에 실패했습니다. 접근성 서비스를 켜고 편집 가능한 입력란을 선택하세요." else "명령 실행에 실패했습니다."
                         serviceScope.launch { stopTapper() }
                         break
                     }
-                    delay(wait.coerceAtLeast(1))
+                    if (_status.value != TapperStatus.RUNNING) continue
+                    if (!progress.isComplete(config)) delay(if (config.executionMode == ExecutionMode.DURATION) wait.coerceAtLeast(1).coerceAtMost(progress.remainingMs(config)) else wait.coerceAtLeast(1))
                 } else delay(100)
             }
         }
@@ -263,6 +278,7 @@ class TapperService : Service() {
 
     private fun pauseTapper() {
         if (_status.value != TapperStatus.RUNNING) return
+        progress.setRunning(false)
         _status.value = TapperStatus.PAUSED
         TapperTileService.requestUpdate(this)
         updateFloatingButtonAppearance()
@@ -275,6 +291,7 @@ class TapperService : Service() {
             TapperStatus.PAUSED -> TapperStatus.RUNNING
             TapperStatus.IDLE -> TapperStatus.IDLE
         }
+        progress.setRunning(next == TapperStatus.RUNNING)
         _status.value = next
         TapperTileService.requestUpdate(this)
         updateFloatingButtonAppearance()
@@ -489,6 +506,7 @@ class TapperService : Service() {
                 if (_status.value == TapperStatus.PAUSED) {
                     repository.selectProfile(state.profiles[which].id)
                     val profile = repository.state.value.selected
+                    progress.reset()
                     runningConfig = profile.config
                     floatingProfileName = profile.name
                     updateFloatingButtonAppearance()

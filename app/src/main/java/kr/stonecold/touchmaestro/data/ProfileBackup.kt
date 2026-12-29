@@ -27,6 +27,7 @@ object ProfileBackup {
                     .put("conditionMode", action.conditionMode.name).put("conditions", conditions))
             }
             profiles.put(JSONObject().put("id", profile.id).put("name", profile.name).put("count", config.count)
+                .put("executionMode", config.executionMode.name).put("repeatCount", config.repeatCount).put("durationSeconds", config.durationSeconds)
                 .put("interval", config.intervalMs).put("points", points).put("mode", config.mode.name).put("actions", actions))
         }
         return JSONObject().put("format", FORMAT).put("version", VERSION).put("selectedId", state.selectedId).put("profiles", profiles).toString(2)
@@ -62,7 +63,10 @@ object ProfileBackup {
                     a.number("duration", 1, 60000), a.number("delay", 0, Long.MAX_VALUE), a.number("keyCode", 0, 1000).toInt(),
                     a.getString("text"), ConditionMode.valueOf(a.getString("conditionMode")), conditions)
             }
-            TapProfile(id, name, TapConfig(count, interval, points, mode, actions))
+            TapProfile(id, name, TapConfig(count, interval, points, mode, actions,
+                if (item.has("executionMode")) ExecutionMode.valueOf(item.getString("executionMode")) else ExecutionMode.INFINITE,
+                if (item.has("repeatCount")) item.number("repeatCount", 1, Int.MAX_VALUE.toLong()).toInt() else 2,
+                if (item.has("durationSeconds")) item.number("durationSeconds", 1, Int.MAX_VALUE.toLong()).toInt() else 60))
         }
     }
 

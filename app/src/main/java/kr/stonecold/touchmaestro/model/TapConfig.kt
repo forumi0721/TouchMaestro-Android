@@ -7,6 +7,7 @@ enum class TapperStatus(val label: String) {
 data class TapPoint(val x: Int, val y: Int)
 
 enum class ProfileMode { SIMPLE, ADVANCED }
+enum class ExecutionMode { INFINITE, REPEAT, DURATION, ONCE }
 enum class ConditionMode { ALL, ANY }
 data class ColorCondition(val point: TapPoint = TapPoint(0, 0), val color: Int = 0, val tolerance: Int = 0)
 
@@ -29,6 +30,9 @@ data class TapConfig(
     val points: List<TapPoint> = defaultPoints(),
     val mode: ProfileMode = ProfileMode.SIMPLE,
     val actions: List<WorkflowAction> = listOf(WorkflowAction()),
+    val executionMode: ExecutionMode = ExecutionMode.INFINITE,
+    val repeatCount: Int = 2,
+    val durationSeconds: Int = 60,
 ) {
     fun simpleToAdvanced(): TapConfig = copy(
         mode = ProfileMode.ADVANCED,

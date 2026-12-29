@@ -16,9 +16,11 @@ import kr.stonecold.touchmaestro.model.*
 
 @Composable
 fun WorkflowScreen(config: TapConfig, hasAccessibilityPermission: Boolean, onSave: (TapConfig) -> Unit, onBack: () -> Unit, onPick: (TapConfig, Int, Boolean) -> Unit, onPickColor: (TapConfig, Int, Int, Boolean) -> Unit, scrollState: ScrollState, modifier: Modifier = Modifier) {
+    var executionConfig by remember(config) { mutableStateOf(config) }
     val context = LocalContext.current
     val actions = remember(config) { mutableStateListOf(*config.actions.toTypedArray()) }
     Column(modifier.fillMaxSize().verticalScroll(scrollState).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ExecutionSettings(executionConfig) { executionConfig = it }
         Text("워크플로: 위에서 아래 순서로 반복", style = MaterialTheme.typography.titleMedium)
         Text("각 작업 후 대기 시간을 적용합니다. 스와이프 시간은 별도로 설정합니다.")
         actions.forEachIndexed { index, action ->
@@ -41,8 +43,8 @@ fun WorkflowScreen(config: TapConfig, hasAccessibilityPermission: Boolean, onSav
                             TextButton(onClick = { actions.removeAt(index) }) { Text("삭제") }
                         }
                         if (action.type == ActionType.TAP || action.type == ActionType.SWIPE) {
-                            OutlinedButton(onClick = { onPick(config.copy(actions = actions.toList()), index, false) }, modifier = Modifier.fillMaxWidth()) { Text("화면에서 좌표 선택") }
-                            OutlinedButton(onClick = { onPick(config.copy(actions = actions.toList()), index, true) }, modifier = Modifier.fillMaxWidth()) { Text("이미지에서 좌표 선택") }
+                            OutlinedButton(onClick = { onPick(executionConfig.copy(actions = actions.toList()), index, false) }, modifier = Modifier.fillMaxWidth()) { Text("화면에서 좌표 선택") }
+                            OutlinedButton(onClick = { onPick(executionConfig.copy(actions = actions.toList()), index, true) }, modifier = Modifier.fillMaxWidth()) { Text("이미지에서 좌표 선택") }
                             Text(if (action.type == ActionType.SWIPE) "시작점과 끝점을 차례로 누르세요." else "터치할 위치를 누르세요.")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             NumberField("시작 X", action.start.x.toLong(), Modifier.weight(1f)) { actions[index] = action.copy(start = action.start.copy(x = it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())) }
@@ -94,8 +96,8 @@ fun WorkflowScreen(config: TapConfig, hasAccessibilityPermission: Boolean, onSav
                             var hex by remember(condition.color) { mutableStateOf("%06X".format(condition.color and 0xffffff)) }
                             OutlinedTextField(value = hex, onValueChange = { input -> hex = input.filter { it in '0'..'9' || it.uppercaseChar() in 'A'..'F' }.take(6); if (hex.length == 6) update(condition.copy(color = hex.toInt(16))) }, label = { Text("색상 RGB (16진수)") }, isError = hex.length != 6, singleLine = true, modifier = Modifier.fillMaxWidth())
                             NumberField("채널별 허용 오차 (0~255)", condition.tolerance.toLong(), Modifier.fillMaxWidth()) { update(condition.copy(tolerance = it.coerceIn(0, 255).toInt())) }
-                            OutlinedButton(onClick = { onPickColor(config.copy(actions = actions.toList()), index, conditionIndex, false) }, enabled = hasAccessibilityPermission, modifier = Modifier.fillMaxWidth()) { Text("화면에서 위치와 색상 선택") }
-                            OutlinedButton(onClick = { onPickColor(config.copy(actions = actions.toList()), index, conditionIndex, true) }, modifier = Modifier.fillMaxWidth()) { Text("이미지에서 위치와 색상 선택") }
+                            OutlinedButton(onClick = { onPickColor(executionConfig.copy(actions = actions.toList()), index, conditionIndex, false) }, enabled = hasAccessibilityPermission, modifier = Modifier.fillMaxWidth()) { Text("화면에서 위치와 색상 선택") }
+                            OutlinedButton(onClick = { onPickColor(executionConfig.copy(actions = actions.toList()), index, conditionIndex, true) }, modifier = Modifier.fillMaxWidth()) { Text("이미지에서 위치와 색상 선택") }
                             TextButton(onClick = { actions[index] = action.copy(conditions = action.conditions.filterIndexed { i, _ -> i != conditionIndex }) }) { Text("조건 삭제") }
                         }
                         if (!hasAccessibilityPermission) Text("색상 확인에는 접근성 서비스가 필요합니다.")
@@ -108,7 +110,7 @@ fun WorkflowScreen(config: TapConfig, hasAccessibilityPermission: Boolean, onSav
         OutlinedButton(onClick = { actions.add(WorkflowAction()) }, modifier = Modifier.fillMaxWidth()) { Text("작업 추가") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) { Text("취소") }
-            Button(onClick = { onSave(config.copy(actions = actions.toList())) }, enabled = actions.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("저장") }
+            Button(onClick = { onSave(executionConfig.copy(actions = actions.toList())) }, enabled = actions.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("저장") }
         }
     }
 }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kr.stonecold.touchmaestro.model.TapConfig
 import kr.stonecold.touchmaestro.model.TapPoint
+import kr.stonecold.touchmaestro.model.ExecutionMode
 import kr.stonecold.touchmaestro.model.ProfileMode
 import kr.stonecold.touchmaestro.model.ActionType
 import kr.stonecold.touchmaestro.model.WorkflowAction
@@ -79,7 +80,7 @@ class TapConfigRepository(context: Context) {
         if (state.profiles.none { it.id == profileId }) return
         val count = newConfig.count.coerceIn(1, TapConfig.MAX_POINTS)
         val points = List(count) { newConfig.points.getOrElse(it) { TapConfig.defaultPoint(it) } }
-        val sanitized = newConfig.copy(count = count, intervalMs = newConfig.intervalMs.coerceAtLeast(10), points = points)
+        val sanitized = newConfig.copy(count = count, intervalMs = newConfig.intervalMs.coerceAtLeast(10), points = points, repeatCount = newConfig.repeatCount.coerceAtLeast(1), durationSeconds = newConfig.durationSeconds.coerceAtLeast(1))
         save(state.copy(profiles = state.profiles.map {
             if (it.id == profileId) it.copy(config = sanitized) else it
         }))
@@ -102,6 +103,7 @@ class TapConfigRepository(context: Context) {
                 actions.put(JSONObject().put("type", a.type.name).put("x", a.start.x).put("y", a.start.y).put("endX", a.end.x).put("endY", a.end.y).put("duration", a.durationMs).put("delay", a.delayMs).put("keyCode", a.keyCode).put("text", a.text).put("conditionMode", a.conditionMode.name).put("conditions", conditions))
             }
             profiles.put(JSONObject().put("mode", profile.config.mode.name).put("actions", actions).put("id", profile.id).put("name", profile.name)
+                .put("executionMode", profile.config.executionMode.name).put("repeatCount", profile.config.repeatCount).put("durationSeconds", profile.config.durationSeconds)
                 .put("count", profile.config.count).put("interval", profile.config.intervalMs).put("points", points))
         }
         prefs.edit {
@@ -130,7 +132,10 @@ class TapConfigRepository(context: Context) {
                         WorkflowAction(runCatching { ActionType.valueOf(a.optString("type")) }.getOrDefault(ActionType.TAP), TapPoint(a.optInt("x"), a.optInt("y")), TapPoint(a.optInt("endX"), a.optInt("endY")), a.optLong("duration", 300).coerceIn(1, 60000), a.optLong("delay", 100).coerceAtLeast(0), a.optInt("keyCode", 4).coerceIn(0, 1000), a.optString("text", ""),
                             runCatching { ConditionMode.valueOf(a.optString("conditionMode")) }.getOrDefault(ConditionMode.ALL),
                             a.optJSONArray("conditions")?.let { c -> List(c.length()) { j -> c.getJSONObject(j).let { ColorCondition(TapPoint(it.optInt("x"), it.optInt("y")), it.optInt("color") and 0xffffff, it.optInt("tolerance").coerceIn(0, 255)) } } } ?: emptyList())
-                    } } ?: listOf(WorkflowAction())))
+                    } } ?: listOf(WorkflowAction()),
+                    executionMode = runCatching { ExecutionMode.valueOf(item.optString("executionMode")) }.getOrDefault(ExecutionMode.INFINITE),
+                    repeatCount = item.optInt("repeatCount", 2).coerceAtLeast(1),
+                    durationSeconds = item.optInt("durationSeconds", 60).coerceAtLeast(1)))
             }
         }.getOrDefault(emptyList())
         if (profiles.isNotEmpty()) {

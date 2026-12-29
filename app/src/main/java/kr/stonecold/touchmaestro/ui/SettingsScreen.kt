@@ -36,6 +36,7 @@ fun SettingsScreen(
     scrollState: ScrollState,
     modifier: Modifier = Modifier,
 ) {
+    var executionConfig by remember(config) { mutableStateOf(config) }
     var countText by remember(config.count) { mutableStateOf(config.count.toString()) }
     var intervalText by remember(config.intervalMs) { mutableStateOf(config.intervalMs.toString()) }
     val xInputs = remember(config.points) {
@@ -52,6 +53,7 @@ fun SettingsScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        ExecutionSettings(executionConfig) { executionConfig = it }
         Text(
             text = "연타 간격 및 좌표 설정",
             style = MaterialTheme.typography.titleMedium,
@@ -76,7 +78,7 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         val count = countText.toIntOrNull()?.coerceIn(1, TapConfig.MAX_POINTS) ?: config.count
-        fun editedConfig(): TapConfig = config.copy(
+        fun editedConfig(): TapConfig = executionConfig.copy(
             count = count,
             intervalMs = intervalText.toLongOrNull()?.coerceAtLeast(10L) ?: config.intervalMs,
             points = List(count) { index ->
