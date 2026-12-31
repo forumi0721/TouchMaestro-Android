@@ -124,33 +124,51 @@ object InputInjectorMain {
         }
         if (!ok) return false
 
-        val stepMs = 16L
-        val steps = (durationMs / stepMs).toInt().coerceAtLeast(1)
-        for (i in 1..steps) {
-            val fraction = i.toFloat() / steps.toFloat()
-            val x = x1 + (x2 - x1) * fraction
-            val y = y1 + (y2 - y1) * fraction
-            val targetTime = downTime + (durationMs * i) / steps
-            val sleepMs = targetTime - SystemClock.uptimeMillis()
-            if (sleepMs > 0) Thread.sleep(sleepMs)
-            val move = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x, y, 0).apply {
+        var completed = false
+        try {
+            val stepMs = 16L
+            val steps = (durationMs / stepMs).toInt().coerceAtLeast(1)
+            for (i in 1..steps) {
+                val fraction = i.toFloat() / steps.toFloat()
+                val x = x1 + (x2 - x1) * fraction
+                val y = y1 + (y2 - y1) * fraction
+                val targetTime = downTime + (durationMs * i) / steps
+                val sleepMs = targetTime - SystemClock.uptimeMillis()
+                if (sleepMs > 0) Thread.sleep(sleepMs)
+                val move = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x, y, 0).apply {
+                    source = InputDevice.SOURCE_TOUCHSCREEN
+                }
+                ok = try {
+                    injectEvent(move)
+                } finally {
+                    move.recycle()
+                }
+                if (!ok) return false
+            }
+
+            val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x2, y2, 0).apply {
                 source = InputDevice.SOURCE_TOUCHSCREEN
             }
-            ok = try {
-                injectEvent(move)
+            return try {
+                injectEvent(up).also { completed = it }
             } finally {
-                move.recycle()
+                up.recycle()
             }
-            if (!ok) return false
-        }
-
-        val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x2, y2, 0).apply {
-            source = InputDevice.SOURCE_TOUCHSCREEN
-        }
-        return try {
-            injectEvent(up)
         } finally {
-            up.recycle()
+            if (!completed) {
+                val cancel = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, x1, y1, 0).apply {
+                    source = InputDevice.SOURCE_TOUCHSCREEN
+                }
+                try {
+                    try {
+                        injectEvent(cancel)
+                    } catch (_: Exception) {
+                        // The input stream may already have been cancelled by the system.
+                    }
+                } finally {
+                    cancel.recycle()
+                }
+            }
         }
     }
 

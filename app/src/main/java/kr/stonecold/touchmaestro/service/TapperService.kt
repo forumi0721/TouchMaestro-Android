@@ -35,6 +35,7 @@ import androidx.core.content.edit
 import androidx.core.graphics.toColorInt
 import androidx.core.graphics.get
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -108,93 +109,97 @@ class TapperService : Service() {
 
         tapJob?.cancel()
         tapJob = serviceScope.launch(Dispatchers.IO) {
-            if (!rootExecutor.ensureStarted()) {
-                _errorMessage.value = "루트(su) 권한을 획득할 수 없습니다."
-                serviceScope.launch { stopTapper() }
-                return@launch
-            }
-
             var index = 0
             var previousConfig: TapConfig? = null
             while (isActive && _status.value != TapperStatus.IDLE) {
-                if (_status.value == TapperStatus.RUNNING) {
-                    val config = runningConfig ?: break
-                    if (config !== previousConfig) { index = 0; previousConfig = config }
-                    if (progress.isComplete(config)) {
-                        withContext(Dispatchers.Main) { if (_status.value == TapperStatus.RUNNING && runningConfig === config) stopTapper() }
-                        continue
-                    }
-                    val activePoints = config.points.take(config.count)
-                    val actions = config.actions
-                    val ok: Boolean
-                    val wait: Long
-                    if (config.mode == ProfileMode.ADVANCED && actions.isNotEmpty()) {
-                        val action = actions[index % actions.size]
-                        if (action.conditions.isNotEmpty()) {
-                            val outcome = TextInputService.screenshotWithResult()
-                            val screenshot = outcome.bitmap ?: rootExecutor.screenshot()
-                            val matches = screenshot?.let { bitmap ->
-                                try { conditionsMatch(action.conditions, action.conditionMode) { point ->
-                                    if (point.x in 0 until bitmap.width && point.y in 0 until bitmap.height) bitmap[point.x, point.y] else null
-                                } } finally { bitmap.recycle() }
-                            }
-                            if (_status.value != TapperStatus.RUNNING || config !== runningConfig) continue
-                            if (matches == null) {
-                                _errorMessage.value = when {
-                                    outcome.serviceDisconnected -> "접근성 서비스가 연결되어 있지 않습니다. 접근성 서비스를 다시 켜세요."
-                                    outcome.errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> "보안 화면에서는 색상을 확인할 수 없습니다."
-                                    outcome.errorCode != null -> "색상 확인에 실패했습니다. (오류 코드: ${outcome.errorCode}) 접근성 서비스와 좌표를 확인하세요."
-                                    else -> "색상 확인에 실패했습니다. 접근성 서비스와 좌표를 확인하세요."
-                                }
-                                serviceScope.launch { stopTapper() }
-                                break
-                            }
-                            if (_status.value != TapperStatus.RUNNING) continue
-                            if (!matches) {
-                                index = (index + 1) % actions.size
-                                if (index == 0 && config === runningConfig) progress.completeCycle()
-                                if (!progress.isComplete(config)) delay(if (config.executionMode == ExecutionMode.DURATION) action.delayMs.coerceAtLeast(100).coerceAtMost(progress.remainingMs(config)) else action.delayMs.coerceAtLeast(100))
-                                continue
-                            }
-                        }
-                        if (_status.value != TapperStatus.RUNNING || config !== runningConfig || progress.isComplete(config)) continue
-                        if (action.type == ActionType.PAUSE) {
-                            index = (index + 1) % actions.size
-                            if (index == 0 && config === runningConfig) progress.completeCycle()
-                            withContext(Dispatchers.Main) { pauseTapper() }
-                            delay(100)
+                try {
+                    if (_status.value == TapperStatus.RUNNING) {
+                        val config = runningConfig ?: break
+                        if (config !== previousConfig) { index = 0; previousConfig = config }
+                        if (progress.isComplete(config)) {
+                            withContext(Dispatchers.Main) { if (_status.value == TapperStatus.RUNNING && runningConfig === config) stopTapper() }
                             continue
                         }
-                        ok = when (action.type) {
-                            ActionType.TAP -> rootExecutor.tap(action.start.x, action.start.y)
-                            ActionType.SWIPE -> rootExecutor.swipe(action.start.x, action.start.y, action.end.x, action.end.y, action.durationMs)
-                            ActionType.KEY -> rootExecutor.key(action.keyCode)
-                            ActionType.TEXT -> if (testScreenActive) action.text.isNotEmpty() else TextInputService.insert(action.text)
-                            ActionType.PAUSE -> true
+                        val activePoints = config.points.take(config.count)
+                        val actions = config.actions
+                        val ok: Boolean
+                        val wait: Long
+                        if (config.mode == ProfileMode.ADVANCED && actions.isNotEmpty()) {
+                            val action = actions[index % actions.size]
+                            if (action.conditions.isNotEmpty()) {
+                                val outcome = TextInputService.screenshotWithResult()
+                                val screenshot = outcome.bitmap ?: rootExecutor.screenshot()
+                                val matches = screenshot?.let { bitmap ->
+                                    try { conditionsMatch(action.conditions, action.conditionMode) { point ->
+                                        if (point.x in 0 until bitmap.width && point.y in 0 until bitmap.height) bitmap[point.x, point.y] else null
+                                    } } finally { bitmap.recycle() }
+                                }
+                                if (_status.value != TapperStatus.RUNNING || config !== runningConfig) continue
+                                if (matches == null) {
+                                    _errorMessage.value = when {
+                                        outcome.serviceDisconnected -> "접근성 서비스가 연결되어 있지 않습니다. 접근성 서비스를 다시 켜세요."
+                                        outcome.errorCode == AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW -> "보안 화면에서는 색상을 확인할 수 없습니다."
+                                        outcome.errorCode != null -> "색상 확인에 실패했습니다. (오류 코드: ${outcome.errorCode}) 접근성 서비스와 좌표를 확인하세요."
+                                        else -> "색상 확인에 실패했습니다. 접근성 서비스와 좌표를 확인하세요."
+                                    }
+                                    withContext(Dispatchers.Main) { pauseAfterError() }
+                                    continue
+                                }
+                                if (_status.value != TapperStatus.RUNNING) continue
+                                if (!matches) {
+                                    index = (index + 1) % actions.size
+                                    if (index == 0 && config === runningConfig) progress.completeCycle()
+                                    if (!progress.isComplete(config)) delay(if (config.executionMode == ExecutionMode.DURATION) action.delayMs.coerceAtLeast(100).coerceAtMost(progress.remainingMs(config)) else action.delayMs.coerceAtLeast(100))
+                                    continue
+                                }
+                            }
+                            if (_status.value != TapperStatus.RUNNING || config !== runningConfig || progress.isComplete(config)) continue
+                            if (action.type == ActionType.PAUSE) {
+                                index = (index + 1) % actions.size
+                                if (index == 0 && config === runningConfig) progress.completeCycle()
+                                withContext(Dispatchers.Main) { pauseTapper() }
+                                delay(100)
+                                continue
+                            }
+                            ok = when (action.type) {
+                                ActionType.TAP -> rootExecutor.tap(action.start.x, action.start.y)
+                                ActionType.SWIPE -> rootExecutor.swipe(action.start.x, action.start.y, action.end.x, action.end.y, action.durationMs)
+                                ActionType.KEY -> rootExecutor.key(action.keyCode)
+                                ActionType.TEXT -> if (testScreenActive) action.text.isNotEmpty() else TextInputService.insert(action.text)
+                                ActionType.PAUSE -> true
+                            }
+                            if (ok && action.type == ActionType.KEY) _lastKey.value = action.keyCode
+                            if (ok && action.type == ActionType.TEXT) _lastText.value = action.text
+                            wait = action.delayMs
+                            if (ok) {
+                                index = (index + 1) % actions.size
+                                if (index == 0 && config === runningConfig) progress.completeCycle()
+                            }
+                        } else if (config.mode == ProfileMode.SIMPLE && activePoints.isNotEmpty()) {
+                            val point = activePoints[index % activePoints.size]
+                            ok = rootExecutor.tap(point.x, point.y)
+                            wait = config.intervalMs
+                            if (ok) {
+                                index = (index + 1) % activePoints.size
+                                if (index == 0 && config === runningConfig) progress.completeCycle()
+                            }
+                        } else { delay(100); continue }
+                        if (!isActive) break
+                        if (!ok) {
+                            _errorMessage.value = if (config.mode == ProfileMode.ADVANCED && config.actions.getOrNull(index)?.type == ActionType.TEXT) "문자 입력에 실패했습니다. 접근성 서비스를 켜고 편집 가능한 입력란을 선택하세요." else "명령 실행에 실패했습니다."
+                            withContext(Dispatchers.Main) { pauseAfterError() }
+                            continue
                         }
-                        if (ok && action.type == ActionType.KEY) _lastKey.value = action.keyCode
-                        if (ok && action.type == ActionType.TEXT) _lastText.value = action.text
-                        wait = action.delayMs
-                        if (ok) {
-                            index = (index + 1) % actions.size
-                            if (index == 0 && config === runningConfig) progress.completeCycle()
-                        }
-                    } else if (config.mode == ProfileMode.SIMPLE && activePoints.isNotEmpty()) {
-                        val point = activePoints[index % activePoints.size]
-                        ok = rootExecutor.tap(point.x, point.y)
-                        wait = config.intervalMs
-                        index = (index + 1) % activePoints.size
-                        if (ok && index == 0) progress.completeCycle()
-                    } else { delay(100); continue }
-                    if (!isActive) break
-                    if (!ok) {
-                        _errorMessage.value = if (config.mode == ProfileMode.ADVANCED && config.actions.getOrNull(index)?.type == ActionType.TEXT) "문자 입력에 실패했습니다. 접근성 서비스를 켜고 편집 가능한 입력란을 선택하세요." else "명령 실행에 실패했습니다."
-                        serviceScope.launch { stopTapper() }
-                        break
-                    }
-                    if (_status.value != TapperStatus.RUNNING) continue
-                    if (!progress.isComplete(config)) delay(if (config.executionMode == ExecutionMode.DURATION) wait.coerceAtLeast(1).coerceAtMost(progress.remainingMs(config)) else wait.coerceAtLeast(1))
-                } else delay(100)
+                        if (_status.value != TapperStatus.RUNNING) continue
+                        if (!progress.isComplete(config)) delay(if (config.executionMode == ExecutionMode.DURATION) wait.coerceAtLeast(1).coerceAtMost(progress.remainingMs(config)) else wait.coerceAtLeast(1))
+                    } else delay(100)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    android.util.Log.e("TouchMaestro", "Execution failed; paused for retry", error)
+                    _errorMessage.value = "명령 실행 중 오류가 발생했습니다."
+                    withContext(Dispatchers.Main) { pauseAfterError() }
+                }
             }
         }
     }
@@ -285,6 +290,11 @@ class TapperService : Service() {
         updateNotification(TapperStatus.PAUSED.label)
     }
 
+    private fun pauseAfterError() {
+        pauseTapper()
+        _errorMessage.value?.let { Toast.makeText(this, "$it 일시정지했습니다. 다시 시작해 주세요.", Toast.LENGTH_LONG).show() }
+    }
+
     private fun togglePauseResume() {
         val next = when (_status.value) {
             TapperStatus.RUNNING -> TapperStatus.PAUSED
@@ -292,6 +302,7 @@ class TapperService : Service() {
             TapperStatus.IDLE -> TapperStatus.IDLE
         }
         progress.setRunning(next == TapperStatus.RUNNING)
+        if (next == TapperStatus.RUNNING) _errorMessage.value = null
         _status.value = next
         TapperTileService.requestUpdate(this)
         updateFloatingButtonAppearance()
