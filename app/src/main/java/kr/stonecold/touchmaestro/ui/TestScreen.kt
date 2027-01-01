@@ -21,7 +21,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -30,6 +34,16 @@ import kr.stonecold.touchmaestro.service.TapperService
 @Composable
 fun TestScreen(modifier: Modifier = Modifier, imageUri: Uri? = null) {
     val context = LocalContext.current
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller?.hide(WindowInsetsCompat.Type.navigationBars())
+        onDispose {
+            controller?.show(WindowInsetsCompat.Type.navigationBars())
+        }
+    }
     val bitmap by produceState<android.graphics.Bitmap?>(null, imageUri) {
         value = if (imageUri == null) null else withContext(Dispatchers.IO) {
             runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, imageUri)) }.getOrNull()

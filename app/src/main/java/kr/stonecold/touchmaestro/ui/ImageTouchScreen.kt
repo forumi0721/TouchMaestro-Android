@@ -41,7 +41,7 @@ import kr.stonecold.touchmaestro.model.TapConfig
 import kr.stonecold.touchmaestro.model.TapPoint
 import kotlin.math.roundToInt
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
@@ -68,7 +68,7 @@ fun ImageTouchScreen(uri: Uri?, config: TapConfig?, onSave: (TapConfig) -> Unit,
     var panelSize by remember { mutableStateOf(IntSize.Zero) }
     var panelPosition by remember { mutableStateOf<Offset?>(null) }
     var changed by remember(config) { mutableStateOf(false) }
-    var hideNavigationBar by remember { mutableStateOf(false) }
+    var hideNavigationBar by remember { mutableStateOf(true) }
     DisposableEffect(view, hideNavigationBar) {
         val window = context.findActivity()?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
