@@ -320,6 +320,7 @@ class MainActivity : ComponentActivity() {
                             onMoveProfile = repository::moveSelectedProfile,
                             onAddProfile = repository::addProfile,
                             onRenameProfile = repository::renameSelectedProfile,
+                            onDuplicateProfile = repository::duplicateSelectedProfile,
                             onDeleteProfile = repository::deleteSelectedProfile,
                             status = status,
                             errorMessage = errorMessage,

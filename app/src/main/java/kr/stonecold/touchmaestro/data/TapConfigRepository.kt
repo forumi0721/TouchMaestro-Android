@@ -66,6 +66,15 @@ class TapConfigRepository(context: Context) {
         return true
     }
 
+    fun duplicateSelectedProfile(name: String): Boolean {
+        val state = loadState()
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || state.profiles.any { it.name.equals(trimmed, ignoreCase = true) }) return false
+        val copy = TapProfile(id = java.util.UUID.randomUUID().toString(), name = trimmed, config = state.selected.config)
+        save(state.copy(selectedId = copy.id, profiles = state.profiles + copy))
+        return true
+    }
+
     fun moveSelectedProfile(delta: Int) {
         val state = loadState()
         val reordered = state.moved(delta)

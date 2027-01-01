@@ -105,11 +105,40 @@ fun SettingsScreen(
                 yInputs.add(point.y.toString())
             }
             val title = "지점 ${index + 1}"
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.weight(1f).padding(top = 12.dp),
+                )
+                OutlinedButton(
+                    onClick = {
+                        if (index > 0) {
+                            val prevX = xInputs[index - 1]
+                            val prevY = yInputs[index - 1]
+                            xInputs[index - 1] = xInputs[index]
+                            yInputs[index - 1] = yInputs[index]
+                            xInputs[index] = prevX
+                            yInputs[index] = prevY
+                        }
+                    },
+                    enabled = index > 0,
+                ) { Text("↑") }
+                OutlinedButton(
+                    onClick = {
+                        if (index < count - 1) {
+                            val nextX = xInputs[index + 1]
+                            val nextY = yInputs[index + 1]
+                            xInputs[index + 1] = xInputs[index]
+                            yInputs[index + 1] = yInputs[index]
+                            xInputs[index] = nextX
+                            yInputs[index] = nextY
+                        }
+                    },
+                    enabled = index < count - 1,
+                ) { Text("↓") }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

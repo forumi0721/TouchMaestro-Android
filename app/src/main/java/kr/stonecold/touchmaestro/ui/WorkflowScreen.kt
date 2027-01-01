@@ -88,7 +88,26 @@ fun WorkflowScreen(config: TapConfig, hasAccessibilityPermission: Boolean, onSav
                         }
                         action.conditions.forEachIndexed { conditionIndex, condition ->
                             fun update(c: ColorCondition) { actions[index] = action.copy(conditions = action.conditions.toMutableList().also { it[conditionIndex] = c }) }
-                            Text("조건 ${conditionIndex + 1}")
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("조건 ${conditionIndex + 1}", modifier = Modifier.weight(1f).padding(top = 12.dp))
+                                TextButton(onClick = {
+                                    if (conditionIndex > 0) {
+                                        val list = action.conditions.toMutableList()
+                                        list[conditionIndex] = list[conditionIndex - 1]
+                                        list[conditionIndex - 1] = condition
+                                        actions[index] = action.copy(conditions = list)
+                                    }
+                                }, enabled = conditionIndex > 0) { Text("↑") }
+                                TextButton(onClick = {
+                                    if (conditionIndex < action.conditions.lastIndex) {
+                                        val list = action.conditions.toMutableList()
+                                        list[conditionIndex] = list[conditionIndex + 1]
+                                        list[conditionIndex + 1] = condition
+                                        actions[index] = action.copy(conditions = list)
+                                    }
+                                }, enabled = conditionIndex < action.conditions.lastIndex) { Text("↓") }
+                                TextButton(onClick = { actions[index] = action.copy(conditions = action.conditions.filterIndexed { i, _ -> i != conditionIndex }) }) { Text("조건 삭제") }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 NumberField("X", condition.point.x.toLong(), Modifier.weight(1f)) { update(condition.copy(point = condition.point.copy(x = it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))) }
                                 NumberField("Y", condition.point.y.toLong(), Modifier.weight(1f)) { update(condition.copy(point = condition.point.copy(y = it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))) }

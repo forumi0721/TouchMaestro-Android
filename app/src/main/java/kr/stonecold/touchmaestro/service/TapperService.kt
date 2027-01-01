@@ -112,11 +112,12 @@ class TapperService : Service() {
         tapJob = serviceScope.launch(Dispatchers.IO) {
             var index = 0
             var previousConfig: TapConfig? = null
+            var consecutiveFailures = 0
             while (isActive && _status.value != TapperStatus.IDLE) {
                 try {
                     if (_status.value == TapperStatus.RUNNING) {
                         val config = runningConfig ?: break
-                        if (config !== previousConfig) { index = 0; previousConfig = config }
+                        if (config !== previousConfig) { index = 0; consecutiveFailures = 0; previousConfig = config }
                         if (progress.isComplete(config)) {
                             withContext(Dispatchers.Main) { if (_status.value == TapperStatus.RUNNING && runningConfig === config) stopTapper() }
                             continue
@@ -187,6 +188,7 @@ class TapperService : Service() {
                         } else { delay(100); continue }
                         if (!isActive) break
                         if (!ok) {
+                            consecutiveFailures++
                             when (config.failureAction) {
                                 FailureAction.STOP -> {
                                     _errorMessage.value = if (config.mode == ProfileMode.ADVANCED && config.actions.getOrNull(index)?.type == ActionType.TEXT) "문자 입력에 실패했습니다. 접근성 서비스를 켜고 편집 가능한 입력란을 선택하세요." else "명령 실행에 실패했습니다."
@@ -194,16 +196,18 @@ class TapperService : Service() {
                                 }
                                 FailureAction.CONTINUE -> Unit
                                 FailureAction.SLEEP_AND_CONTINUE -> {
-                                    val sleepMs = config.failureSleepMs.coerceAtLeast(100)
-                                    val actualSleep = if (config.executionMode == ExecutionMode.DURATION) sleepMs.coerceAtMost(progress.remainingMs(config).coerceAtLeast(1)) else sleepMs
+                                    val baseSleepMs = config.failureSleepMs.coerceAtLeast(100L)
+                                    val backoffMs = (baseSleepMs * consecutiveFailures.coerceAtMost(5)).coerceAtMost(30_000L)
+                                    val actualSleep = if (config.executionMode == ExecutionMode.DURATION) backoffMs.coerceAtMost(progress.remainingMs(config).coerceAtLeast(1)) else backoffMs
                                     delay(actualSleep)
                                 }
                             }
                             continue
                         }
+                        consecutiveFailures = 0
                         if (_status.value != TapperStatus.RUNNING) continue
                         if (!progress.isComplete(config)) delay(if (config.executionMode == ExecutionMode.DURATION) wait.coerceAtLeast(1).coerceAtMost(progress.remainingMs(config)) else wait.coerceAtLeast(1))
-                    } else delay(100)
+                    } else { consecutiveFailures = 0; delay(100) }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
