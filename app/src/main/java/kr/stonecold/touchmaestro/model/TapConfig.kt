@@ -8,6 +8,7 @@ data class TapPoint(val x: Int, val y: Int)
 
 enum class ProfileMode { SIMPLE, ADVANCED }
 enum class ExecutionMode { INFINITE, REPEAT, DURATION, ONCE }
+enum class FailureAction { STOP, CONTINUE, SLEEP_AND_CONTINUE }
 enum class ConditionMode { ALL, ANY }
 data class ColorCondition(val point: TapPoint = TapPoint(0, 0), val color: Int = 0, val tolerance: Int = 0)
 
@@ -33,6 +34,8 @@ data class TapConfig(
     val executionMode: ExecutionMode = ExecutionMode.INFINITE,
     val repeatCount: Int = 2,
     val durationSeconds: Int = 60,
+    val failureAction: FailureAction = FailureAction.STOP,
+    val failureSleepMs: Long = 1000L,
 ) {
     fun simpleToAdvanced(): TapConfig = copy(
         mode = ProfileMode.ADVANCED,

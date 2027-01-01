@@ -57,6 +57,7 @@ import kr.stonecold.touchmaestro.model.ExecutionMode
 import kr.stonecold.touchmaestro.model.ProfileMode
 import kr.stonecold.touchmaestro.model.ActionType
 import kr.stonecold.touchmaestro.model.TapperStatus
+import kr.stonecold.touchmaestro.model.FailureAction
 import kr.stonecold.touchmaestro.root.RootTapExecutor
 
 class TapperService : Service() {
@@ -186,8 +187,18 @@ class TapperService : Service() {
                         } else { delay(100); continue }
                         if (!isActive) break
                         if (!ok) {
-                            _errorMessage.value = if (config.mode == ProfileMode.ADVANCED && config.actions.getOrNull(index)?.type == ActionType.TEXT) "문자 입력에 실패했습니다. 접근성 서비스를 켜고 편집 가능한 입력란을 선택하세요." else "명령 실행에 실패했습니다."
-                            withContext(Dispatchers.Main) { pauseAfterError() }
+                            when (config.failureAction) {
+                                FailureAction.STOP -> {
+                                    _errorMessage.value = if (config.mode == ProfileMode.ADVANCED && config.actions.getOrNull(index)?.type == ActionType.TEXT) "문자 입력에 실패했습니다. 접근성 서비스를 켜고 편집 가능한 입력란을 선택하세요." else "명령 실행에 실패했습니다."
+                                    withContext(Dispatchers.Main) { pauseAfterError() }
+                                }
+                                FailureAction.CONTINUE -> Unit
+                                FailureAction.SLEEP_AND_CONTINUE -> {
+                                    val sleepMs = config.failureSleepMs.coerceAtLeast(100)
+                                    val actualSleep = if (config.executionMode == ExecutionMode.DURATION) sleepMs.coerceAtMost(progress.remainingMs(config).coerceAtLeast(1)) else sleepMs
+                                    delay(actualSleep)
+                                }
+                            }
                             continue
                         }
                         if (_status.value != TapperStatus.RUNNING) continue
