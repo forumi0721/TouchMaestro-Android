@@ -7,8 +7,10 @@ import java.io.BufferedWriter
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.io.File
 
-class RootTapExecutor(private val apkPath: String? = null) {
+class RootTapExecutor(private val apkPath: String? = null, private val cacheDir: File) {
+    private val root = SuRootRunner()
     @Volatile private var process: Process? = null
     private var writer: BufferedWriter? = null
     private var reader: BufferedReader? = null
@@ -30,7 +32,7 @@ class RootTapExecutor(private val apkPath: String? = null) {
     private fun startDaemon(sourceDir: String): Boolean = try {
         val escaped = sourceDir.replace("'", "'\\''")
         val cmd = "CLASSPATH='$escaped' app_process /system/bin kr.stonecold.touchmaestro.root.InputInjectorMain"
-        val proc = ProcessBuilder("su", "-c", cmd).redirectErrorStream(true).start()
+        val proc = ProcessBuilder(SuRootRunner.resolveSuBinary(), "-c", cmd).redirectErrorStream(true).start()
         val w = BufferedWriter(OutputStreamWriter(proc.outputStream))
         val r = BufferedReader(InputStreamReader(proc.inputStream))
         val ready = r.readLine()
@@ -49,7 +51,7 @@ class RootTapExecutor(private val apkPath: String? = null) {
     }
 
     private fun startShell(): Boolean = try {
-        val proc = ProcessBuilder("su").redirectErrorStream(true).start()
+        val proc = ProcessBuilder(SuRootRunner.resolveSuBinary()).redirectErrorStream(true).start()
         process = proc
         writer = BufferedWriter(OutputStreamWriter(proc.outputStream))
         reader = BufferedReader(InputStreamReader(proc.inputStream))
@@ -115,25 +117,25 @@ class RootTapExecutor(private val apkPath: String? = null) {
         }
     }
 
-    fun screenshot(): Bitmap? {
-        var proc: Process? = null
+    suspend fun screenshot(): Bitmap? {
+        val file = try {
+            File.createTempFile("touchmaestro-screen-", ".png", cacheDir)
+        } catch (e: java.io.IOException) {
+            Log.w("TouchMaestro", "cannot create screenshot file", e)
+            return null
+        }
         return try {
-            proc = ProcessBuilder("su", "-c", "screencap -p").start()
-            val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-            val bitmap = BitmapFactory.decodeStream(proc.inputStream, null, options)
-            val exitCode = proc.waitFor()
-            if (exitCode != 0) {
-                Log.w("TouchMaestro", "root screencap failed with exitCode=$exitCode")
-                bitmap?.recycle()
+            val quotedPath = "'" + file.absolutePath.replace("'", "'\"'\"'") + "'"
+            val result = root.run("screencap -p > $quotedPath", 20_000)
+            if (result.exitCode != 0 || result.timedOut) {
+                Log.w("TouchMaestro", "root screencap failed: ${result.error}")
                 null
             } else {
-                bitmap
+                val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                BitmapFactory.decodeFile(file.absolutePath, options)
             }
-        } catch (e: Exception) {
-            Log.w("TouchMaestro", "root screencap failed", e)
-            null
         } finally {
-            proc?.destroy()
+            file.delete()
         }
     }
 

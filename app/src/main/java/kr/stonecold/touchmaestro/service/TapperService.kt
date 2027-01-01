@@ -61,7 +61,7 @@ import kr.stonecold.touchmaestro.root.RootTapExecutor
 
 class TapperService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val rootExecutor by lazy { RootTapExecutor(applicationInfo.sourceDir) }
+    private val rootExecutor by lazy { RootTapExecutor(applicationInfo.sourceDir, cacheDir) }
 
     private var windowManager: WindowManager? = null
     private var floatingButton: TextView? = null
