@@ -55,6 +55,17 @@ class TapConfigRepository(context: Context) {
         return true
     }
 
+    fun renameSelectedProfile(name: String): Boolean {
+        val state = loadState()
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || state.profiles.any { it.id != state.selectedId && it.name.equals(trimmed, ignoreCase = true) }) return false
+        if (state.selected.name == trimmed) return true
+        save(state.copy(profiles = state.profiles.map {
+            if (it.id == state.selectedId) it.copy(name = trimmed) else it
+        }))
+        return true
+    }
+
     fun moveSelectedProfile(delta: Int) {
         val state = loadState()
         val reordered = state.moved(delta)

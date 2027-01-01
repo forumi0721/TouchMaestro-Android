@@ -49,6 +49,7 @@ fun MainScreen(
     onConvertToAdvanced: () -> Unit,
     onMoveProfile: (Int) -> Unit,
     onAddProfile: (String) -> Boolean,
+    onRenameProfile: (String) -> Boolean,
     onDeleteProfile: () -> Unit,
     status: TapperStatus,
     errorMessage: String?,
@@ -70,6 +71,7 @@ fun MainScreen(
 
     var menuExpanded by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showConvert by remember { mutableStateOf(false) }
     var profileName by remember { mutableStateOf("") }
@@ -82,6 +84,14 @@ fun MainScreen(
                 supportingText = { if (nameError) Text("이름을 입력하거나 중복되지 않는 이름을 선택하세요.") }, singleLine = true) },
             confirmButton = { TextButton(onClick = { if (onAddProfile(profileName)) { showAdd = false } else { nameError = true } }) { Text("추가") } },
             dismissButton = { TextButton(onClick = { showAdd = false }) { Text("취소") } })
+    }
+    if (showRename) {
+        AlertDialog(onDismissRequest = { showRename = false }, title = { Text("프로필 이름 변경") },
+            text = { OutlinedTextField(value = profileName, onValueChange = { profileName = it; nameError = false },
+                label = { Text("프로필 이름") }, isError = nameError,
+                supportingText = { if (nameError) Text("이름을 입력하거나 중복되지 않는 이름을 선택하세요.") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (onRenameProfile(profileName)) { showRename = false } else { nameError = true } }) { Text("변경") } },
+            dismissButton = { TextButton(onClick = { showRename = false }) { Text("취소") } })
     }
     if (showConvert) {
         AlertDialog(onDismissRequest = { showConvert = false }, title = { Text("단순 설정을 Advanced로 변환") },
@@ -118,6 +128,7 @@ fun MainScreen(
         val profileIndex = profileState.profiles.indexOfFirst { it.id == profileState.selectedId }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("프로필 순서", modifier = Modifier.weight(1f).padding(top = 12.dp))
+            OutlinedButton(onClick = { profileName = profileState.selected.name; nameError = false; showRename = true }, enabled = !isRunningOrPaused) { Text("이름 변경") }
             OutlinedButton(onClick = { onMoveProfile(-1) }, enabled = !isRunningOrPaused && profileIndex > 0, modifier = Modifier.semantics { contentDescription = "프로필을 위로 이동" }) { Text("↑") }
             OutlinedButton(onClick = { onMoveProfile(1) }, enabled = !isRunningOrPaused && profileIndex in 0 until profileState.profiles.lastIndex, modifier = Modifier.semantics { contentDescription = "프로필을 아래로 이동" }) { Text("↓") }
         }

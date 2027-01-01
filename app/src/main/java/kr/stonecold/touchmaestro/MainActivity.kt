@@ -319,6 +319,7 @@ class MainActivity : ComponentActivity() {
                             onConvertToAdvanced = { repository.updateConfig(config.simpleToAdvanced()) },
                             onMoveProfile = repository::moveSelectedProfile,
                             onAddProfile = repository::addProfile,
+                            onRenameProfile = repository::renameSelectedProfile,
                             onDeleteProfile = repository::deleteSelectedProfile,
                             status = status,
                             errorMessage = errorMessage,
